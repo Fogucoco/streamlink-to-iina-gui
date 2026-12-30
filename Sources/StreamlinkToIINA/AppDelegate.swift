@@ -1,0 +1,186 @@
+import AppKit
+import StreamCore
+
+let appName = "Streamlink to IINA"
+let openRequest = Notification.Name("app.streamlink-to-iina.open")
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var windows: [StreamWindowController] = []
+    private var dialogs: [Dialog] = []
+    private var sessions: [String: PlayerSession] = [:]
+    /// The app in front before this one: the one a service request comes from.
+    private var lastExternalApp = NSWorkspace.shared.frontmostApplication
+    private var gotServiceRequest = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = MainMenu.make()
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, app != .current else { return }
+            MainActor.assumeIsolated { self?.lastExternalApp = app }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: openRequest, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.openByHand() }
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        LogStore.shared.write("launched")
+        let isDefault = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
+        // A launch by the Services menu is followed by the request. If none comes, show the field.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isDefault ? 0.3 : 3)) { [weak self] in
+            guard let self, !self.gotServiceRequest, self.windows.isEmpty else { return }
+            self.openByHand()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        openByHand()
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Command-Q closes the windows. The app stays until the last player is gone, unless the user logs out.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let isLogout = NSAppleEventManager.shared().currentAppleEvent?
+            .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
+        if sessions.isEmpty || isLogout { return .terminateNow }
+        windows.forEach { $0.close() }
+        return sessions.isEmpty ? .terminateNow : .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        windows.forEach { $0.model.cancel() }
+    }
+
+    // MARK: Windows
+
+    /// Finder, Spotlight or Dock.
+    private func openByHand() {
+        if let window = windows.last(where: { $0.model.phase == .input }) ?? windows.last {
+            window.bringToFront()
+        } else {
+            _ = openWindow(typed: true)
+        }
+    }
+
+    @objc func newWindow(_ sender: Any?) { _ = openWindow(typed: true) }
+
+    private func openWindow(typed: Bool) -> StreamWindowController {
+        let controller = StreamWindowController(typed: typed)
+        controller.onClosed = { [weak self] closed in
+            self?.windows.removeAll { $0 === closed }
+            self?.updatePresence()
+        }
+        controller.showDialog = { [weak self] in self?.showDialog($0) }
+        controller.model.play = { [weak self] link, quality, title, onEvent in
+            guard let self else { throw CancellationError() }
+            return try self.startSession(link, quality: quality, title: title, onEvent: onEvent)
+        }
+        windows.append(controller)
+        updatePresence()
+        controller.present(offset: windows.count - 1)
+        return controller
+    }
+
+    private func showDialog(_ failure: Failure, context: String? = nil) {
+        let dialog = Dialog(failure, context: context) { [weak self] closed in
+            self?.dialogs.removeAll { $0 === closed }
+            self?.updatePresence()
+        }
+        dialogs.append(dialog)
+        dialog.show()
+    }
+
+    /// The Dock icon exists only while a window is open. Quits when there is nothing left to do.
+    private func updatePresence() {
+        let policy: NSApplication.ActivationPolicy = windows.isEmpty ? .accessory : .regular
+        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
+        guard windows.isEmpty, dialogs.isEmpty, sessions.isEmpty else { return }
+        // Later: a window that is closing may be followed by a dialog or a new session.
+        DispatchQueue.main.async { [self] in
+            if windows.isEmpty, dialogs.isEmpty, sessions.isEmpty { NSApp.terminate(nil) }
+        }
+    }
+
+    // MARK: Service
+
+    /// "Streamlink to IINA" in the Services menu; see NSServices in Info.plist.
+    @objc func streamlinkToIINA(_ pasteboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        gotServiceRequest = true
+        let front = NSWorkspace.shared.frontmostApplication
+        let app = front == .current ? lastExternalApp : front ?? lastExternalApp
+        if let app, let bundleID = app.bundleIdentifier, Browser.isSupported(bundleID) {
+            openWindow(typed: false).model.readTab(.init(bundleID: bundleID, name: app.localizedName ?? bundleID))
+        } else {
+            openWindow(typed: true).model.onFailure?(.unsupportedBrowser(app?.localizedName))
+        }
+    }
+
+    // MARK: Playback
+
+    private func startSession(_ link: StreamLink, quality: String, title: String,
+                              onEvent: @escaping (PlayerSession.Event) -> Void) throws -> PlayerSession {
+        let tools = try ToolFinder().all().get()
+        guard let script = Bundle.main.path(forResource: "safari-to-iina-player", ofType: nil) else {
+            throw Failure.unexpected(tr("The app is damaged. Install it again.", "Приложение повреждено. Установите его заново."))
+        }
+        let files = LogStore.shared.newSession(active: Set(sessions.keys))
+        LogStore.shared.write("session \(files.id): \(quality), live: \(link.isLive)")
+        var hasStarted = false
+        let session = try PlayerSession(link: link, quality: quality, title: title, tools: tools,
+                                        script: script, files: files) { [weak self] event in
+            MainActor.assumeIsolated {
+                LogStore.shared.write("session \(files.id): \(event)")
+                onEvent(event)
+                switch event {
+                case .started:
+                    hasStarted = true
+                case .failed(let failure):
+                    if hasStarted { self?.showDialog(failure, context: title) }     // the window is gone
+                case .ended(let failure):
+                    self?.showDialog(failure, context: title)
+                case .finished:
+                    self?.sessions[files.id] = nil
+                    self?.updatePresence()
+                }
+            }
+        }
+        sessions[files.id] = session
+        return session
+    }
+}
+
+enum MainMenu {
+    @MainActor static func make() -> NSMenu {
+        let main = NSMenu()
+        func add(_ title: String, _ items: [(String, Selector, String)]) {
+            let menu = NSMenu(title: title)
+            for (title, action, key) in items { menu.addItem(withTitle: title, action: action, keyEquivalent: key) }
+            let item = NSMenuItem()
+            item.submenu = menu
+            main.addItem(item)
+        }
+        add(appName, [
+            (tr("About \(appName)", "О приложении \(appName)"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+            (tr("Quit \(appName)", "Завершить \(appName)"), #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        add(tr("File", "Файл"), [
+            (tr("New Window", "Новое окно"), #selector(AppDelegate.newWindow(_:)), "n"),
+            (tr("Close Window", "Закрыть окно"), #selector(NSWindow.performClose(_:)), "w"),
+        ])
+        add(tr("Edit", "Правка"), [
+            (tr("Undo", "Отменить"), Selector(("undo:")), "z"),
+            (tr("Cut", "Вырезать"), #selector(NSText.cut(_:)), "x"),
+            (tr("Copy", "Копировать"), #selector(NSText.copy(_:)), "c"),
+            (tr("Paste", "Вставить"), #selector(NSText.paste(_:)), "v"),
+            (tr("Select All", "Выбрать всё"), #selector(NSText.selectAll(_:)), "a"),
+        ])
+        return main
+    }
+}
