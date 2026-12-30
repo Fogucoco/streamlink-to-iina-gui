@@ -1,0 +1,380 @@
+#!/bin/sh
+''':'
+for py in /opt/homebrew/bin/python3 /usr/bin/python3; do
+  [ -x "$py" ] && exec "$py" -I "$0" "$@"
+done
+echo "python3 not found" >&2
+exit 1
+'''
+"""Play a stream in IINA through streamlink and keep it alive. Started by safari-to-iina.
+
+Usage: safari-to-iina-player [--live] --streamlink PATH --iina-cli PATH --title TITLE
+                             URL QUALITY [-- STREAMLINK_OPTION...]
+
+- streamlink's output goes through ffmpeg, which repacks it into MPEG-TS without re-encoding.
+  Twitch often sends fragmented MP4, and mpv can't read that reliably from a pipe: macOS
+  reports the bytes waiting in the pipe as its file size, the MP4 parser believes the file
+  is too short ("trun sample count ... exceeds") and mpv stops as if the stream had ended.
+- IINA reads the result from a pipe. The pipe stays open while streamlink is
+  restarted, so with --live a dropped connection resumes in the same window.
+- mpv's IPC socket shows what the player is doing: playback starts at 1.0x, streams don't
+  save their speed or position, and closing the window stops streamlink.
+- If mpv decides that the stream has ended while it is still coming in, IINA only shows a
+  paused picture that can't be resumed. With --live the stream is then reloaded.
+- Everything is logged to stderr with timestamps, including stalls and the player's state.
+  mpv's own log of the last session is in ~/Library/Logs/safari-to-iina-mpv.log.
+"""
+import argparse
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+POLL = 2                # seconds between player checks
+STALL_LOG = 10          # log a stall after this many seconds without progress
+STALL_RESTART = 45      # restart streamlink after this long with an empty buffer (--live)
+STATUS_EVERY = 300      # seconds between routine status lines
+RETRY_DELAYS = [1, 2, 5, 10, 15, 30, 30, 30]  # then give up
+HEALTHY_RUN = 60        # a run at least this long resets the retry counter
+IPC_TIMEOUT = 60        # how long to wait for IINA's IPC socket at startup
+
+MPV_LOG = os.path.expanduser("~/Library/Logs/safari-to-iina-mpv.log")
+
+# Debug lines that repeat for every segment.
+NOISE = re.compile(r"\]\[debug\] (Reloading playlist|Adding segment|Writing segment|Segment \d+"
+                   r"|Download of segment|Queuing|Discarding)")
+
+PROPS = ["time-pos", "pause", "speed", "paused-for-cache", "demuxer-cache-duration",
+         "eof-reached", "idle-active"]
+
+
+def log(message):
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} [player {os.getpid()}] {message}\n"
+    sys.stderr.write(line)
+    sys.stderr.flush()
+
+
+class Mpv:
+    """Minimal client for mpv's JSON IPC."""
+
+    def __init__(self, path):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(5)
+        try:
+            self.sock.connect(path)
+        except OSError:
+            self.sock.close()
+            raise
+        self.buffer = b""
+        self.request = 0
+
+    def command(self, *args):
+        self.request += 1
+        self.sock.sendall(json.dumps({"command": args, "request_id": self.request}).encode() + b"\n")
+        while True:
+            while b"\n" not in self.buffer:
+                data = self.sock.recv(65536)
+                if not data:
+                    raise ConnectionError("mpv closed the connection")
+                self.buffer += data
+            line, self.buffer = self.buffer.split(b"\n", 1)
+            reply = json.loads(line)
+            if "event" not in reply and reply.get("request_id") == self.request:
+                return reply
+
+    def state(self):
+        return {p: self.command("get_property", p).get("data") for p in PROPS}
+
+    def close(self):
+        self.sock.close()
+
+
+class Player:
+    def __init__(self, args):
+        self.args = args
+        self.dir = tempfile.mkdtemp(prefix="s2i-")
+        self.ipc_path = os.path.join(self.dir, "mpv.sock")
+        self.mpv_log = args.mpv_log
+        self.pipe_r = None
+        self.pipe_w = None
+        self.iina = None
+        self.streamlink = None
+        self.ffmpeg = None      # repacks the output of the current streamlink
+        self.started = 0.0      # when the current streamlink started
+        self.ffmpeg_deadline = None
+        self.retry_at = None    # when to start streamlink again
+        self.failures = 0
+        self.reload_pending = False
+        self.mpv = None
+        self.mpv_seen = False
+        self.mpv_misses = 0
+        self.idle_polls = 0
+        self.played = False
+        self.last_pos = None
+        self.progress_at = 0.0
+        self.stall_logged = False
+        self.status_at = 0.0
+
+    # --- processes ---
+
+    def start_iina(self):
+        # The read end stays open here too, so that reload() can empty the pipe.
+        self.pipe_r, self.pipe_w = os.pipe()
+        self.iina = subprocess.Popen(
+            [self.args.iina_cli, "--stdin", "--keep-running",
+             f"--mpv-force-media-title={self.args.title}",
+             f"--mpv-input-ipc-server={self.ipc_path}",
+             f"--mpv-log-file={self.mpv_log}",
+             f"--mpv-script-opts=iina-stream-chat-url={self.args.url}"],
+            stdin=self.pipe_r)
+
+    def start_streamlink(self):
+        quality = self.args.quality
+        if self.played and not quality.startswith("audio"):
+            quality += ",best"  # the chosen quality may be gone after a reconnect
+        remux = self.args.ffmpeg and os.access(self.args.ffmpeg, os.X_OK)
+        self.streamlink = subprocess.Popen(
+            [self.args.streamlink, "--loglevel", "debug", *self.args.options,
+             "--stdout", "--", self.args.url, quality],
+            stdin=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            stdout=subprocess.PIPE if remux else self.pipe_w)
+        self.ffmpeg = None
+        if remux:
+            self.ffmpeg = subprocess.Popen(
+                [self.args.ffmpeg, "-hide_banner", "-nostats", "-loglevel", "warning",
+                 "-i", "pipe:0", "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-copyts",
+                 "-flush_packets", "1", "-f", "mpegts", "pipe:1"],
+                stdin=self.streamlink.stdout, stdout=self.pipe_w, stderr=subprocess.PIPE)
+            self.streamlink.stdout.close()
+        else:
+            log("ffmpeg not found, sending the stream to IINA as is")
+        self.started = time.monotonic()
+        self.retry_at = None
+        self.ffmpeg_deadline = None
+        for name, process in (("streamlink", self.streamlink), ("ffmpeg", self.ffmpeg)):
+            if process:
+                threading.Thread(target=self.copy_log, args=(name, process.stderr),
+                                 daemon=True).start()
+
+    @staticmethod
+    def copy_log(name, stream):
+        for line in stream:
+            line = line.decode(errors="replace").rstrip()
+            if line and not NOISE.search(line):
+                log(f"{name}: {line[:300]}")
+
+    def stop_streamlink(self):
+        # ffmpeg goes first: it may be blocked on a full pipe, and so may streamlink behind it.
+        for p in (self.ffmpeg, self.streamlink):
+            if p and p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(3)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+                    p.wait()
+
+    # --- player state ---
+
+    def poll_mpv(self):
+        """Return the player's state, None if unknown, or "closed" if the window is gone."""
+        try:
+            if self.mpv is None:
+                self.mpv = Mpv(self.ipc_path)
+                if not self.mpv_seen:
+                    self.mpv_seen = True
+                    log("connected to the player")
+                    self.mpv.command("set_property", "save-position-on-quit", False)
+                    self.mpv.command("set_property", "resume-playback", False)
+                    self.mpv.command("set_property", "watch-later-options", "")
+            state = self.mpv.state()
+            self.mpv_misses = 0
+        except (OSError, ValueError) as err:
+            if self.mpv:
+                self.mpv.close()
+                self.mpv = None
+            if not self.mpv_seen:
+                return None
+            self.mpv_misses += 1
+            # A busy player can time out; only a refused or missing socket means it is gone.
+            gone = isinstance(err, (ConnectionError, FileNotFoundError))
+            if not gone and self.mpv_misses in (1, 15):
+                log(f"player does not answer: {err!r}")
+            return "closed" if gone and self.mpv_misses >= 2 else None
+
+        if self.played and state["idle-active"]:
+            self.idle_polls += 1
+            return "closed" if self.idle_polls >= 2 else None
+        self.idle_polls = 0
+        if not self.played and state["time-pos"] is not None:
+            # IINA may restore a remembered speed when the file loads, so reset it only now.
+            self.played = True
+            if state["speed"] != 1:
+                log(f"speed was {state['speed']}, resetting to 1.0")
+                self.mpv.command("set_property", "speed", 1.0)
+                state["speed"] = 1
+        return state
+
+    def check_stall(self, state, now):
+        pos = state["time-pos"]
+        if pos != self.last_pos or state["pause"] or not self.played:
+            if self.stall_logged:
+                log(f"playback moves again: {json.dumps(state)}")
+            self.last_pos, self.progress_at, self.stall_logged = pos, now, False
+            return
+        stalled = now - self.progress_at
+        if stalled >= STALL_LOG and not self.stall_logged:
+            self.stall_logged = True
+            running = self.streamlink.poll() is None
+            log(f"STALL: no progress for {stalled:.0f}s, streamlink running: {running}, "
+                f"player: {json.dumps(state)}")
+        if (self.args.live and stalled >= STALL_RESTART and self.streamlink.poll() is None
+                and now - self.started >= STALL_RESTART
+                and (state["demuxer-cache-duration"] or 0) < 1):
+            log("buffer is empty, restarting streamlink")
+            self.stop_streamlink()
+
+    def check_eof(self, state, now):
+        """Reload a live stream that mpv considers finished although the pipe is still open."""
+        if not (self.args.live and self.played and state["eof-reached"]
+                and self.pipe_w is not None and self.retry_at is None):
+            return
+        log(f"player stopped at a false end of stream: {json.dumps(state)}")
+        self.log_mpv_tail()
+        ran = now - self.started
+        self.stop_streamlink()
+        # Leftovers from the middle of a fragment would break the new stream.
+        while select.select([self.pipe_r], [], [], 0)[0]:
+            os.read(self.pipe_r, 65536)
+        if self.schedule_retry(ran, now):
+            self.reload_pending = True
+
+    def log_mpv_tail(self):
+        try:
+            with open(self.mpv_log, "rb") as f:
+                f.seek(max(0, os.path.getsize(self.mpv_log) - 65536))
+                lines = f.read().decode(errors="replace").splitlines()
+        except OSError as err:
+            log(f"can't read mpv's log: {err}")
+            return
+        for line in lines[-25:]:
+            log(f"mpv: {line[:300]}")
+
+    # --- main loop ---
+
+    def check_streamlink(self, now):
+        """Return False when there is nothing more to play."""
+        if self.retry_at is not None:
+            if now >= self.retry_at:
+                self.start_streamlink()
+                if self.reload_pending:
+                    self.reload_pending = False
+                    try:
+                        self.mpv.command("loadfile", "-", "replace")
+                        self.mpv.command("set_property", "pause", False)
+                    except (AttributeError, OSError, ValueError) as err:
+                        log(f"could not reload the player: {err!r}")
+            return True
+        code = self.streamlink.poll()
+        if code is None:
+            if self.ffmpeg and self.ffmpeg.poll() is not None:
+                log(f"ffmpeg exited with code {self.ffmpeg.returncode}, restarting the stream")
+                self.stop_streamlink()
+            return True
+        if self.ffmpeg and self.ffmpeg.poll() is None:
+            # Let it flush, so that its last data does not mix with the next connection's.
+            if self.ffmpeg_deadline is None:
+                self.ffmpeg_deadline = now + 10
+            if now < self.ffmpeg_deadline:
+                return True
+            self.stop_streamlink()
+        ran = now - self.started
+        log(f"streamlink exited with code {code} after {ran:.0f}s")
+        return self.args.live and self.schedule_retry(ran, now)
+
+    def schedule_retry(self, ran, now):
+        if ran >= HEALTHY_RUN:
+            self.failures = 0
+        if self.failures >= len(RETRY_DELAYS):
+            log("giving up: the stream has ended or is unreachable")
+            return False
+        delay = RETRY_DELAYS[self.failures]
+        self.failures += 1
+        self.retry_at = now + delay
+        log(f"reconnecting in {delay}s (attempt {self.failures}/{len(RETRY_DELAYS)})")
+        return True
+
+    def run(self):
+        self.start_iina()
+        self.start_streamlink()
+        begin = self.progress_at = self.status_at = time.monotonic()
+        warned = False
+        while True:
+            try:
+                self.iina.wait(POLL)
+                log(f"IINA quit (code {self.iina.returncode})")
+                return
+            except subprocess.TimeoutExpired:
+                pass
+            now = time.monotonic()
+            state = self.poll_mpv()
+            if state == "closed":
+                log("player window closed")
+                return
+            if state:
+                self.check_stall(state, now)
+                self.check_eof(state, now)
+                if now - self.status_at >= STATUS_EVERY:
+                    self.status_at = now
+                    log(f"status: {json.dumps(state)}")
+            elif not self.mpv_seen and not warned and now - begin > IPC_TIMEOUT:
+                warned = True
+                log("no IPC connection to the player; can't see its state")
+            if self.pipe_w is not None and not self.check_streamlink(now):
+                os.close(self.pipe_w)  # IINA plays what is buffered, then reaches the end
+                self.pipe_w = None
+
+    def cleanup(self):
+        self.stop_streamlink()
+        if self.mpv:
+            self.mpv.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+        log("playback ended")
+
+
+def main():
+    argv = sys.argv[1:]
+    options = []
+    if "--" in argv:
+        i = argv.index("--")
+        argv, options = argv[:i], argv[i + 1:]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--live", action="store_true")
+    parser.add_argument("--streamlink", required=True)
+    parser.add_argument("--iina-cli", required=True)
+    parser.add_argument("--title", required=True)
+    parser.add_argument("--ffmpeg", default=shutil.which("ffmpeg", path="/opt/homebrew/bin:/usr/local/bin"))
+    parser.add_argument("--mpv-log", default=MPV_LOG)
+    parser.add_argument("url")
+    parser.add_argument("quality")
+    args = parser.parse_args(argv)
+    args.options = options
+
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    player = Player(args)
+    try:
+        player.run()
+    finally:
+        player.cleanup()
+
+
+if __name__ == "__main__":
+    main()
