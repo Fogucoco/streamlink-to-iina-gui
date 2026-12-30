@@ -1,0 +1,258 @@
+import XCTest
+@testable import StreamCore
+
+final class QualityTests: XCTestCase {
+    func q(_ names: String...) -> [Quality] { Qualities.sorted(names) }
+    func pick(_ last: String?, _ names: String...) -> String? {
+        Qualities.preselected(from: Qualities.sorted(names), last: last)?.name
+    }
+
+    func testSortsAndFilters() {
+        XCTAssertEqual(q("audio_only", "360p", "best", "worst", "1080p60", "720p", "720p60", "720p60_alt", "480p_alt2",
+                         "source", "best-unfiltered", "worst-unfiltered", "1440p60").map(\.name),
+                       ["1440p60", "1080p60", "720p60", "720p", "360p", "source", "audio_only"])
+    }
+
+    func testPreselection() {
+        XCTAssertEqual(pick(nil, "720p60", "1080p60", "480p"), "1080p60")
+        XCTAssertEqual(pick("480p", "720p60", "1080p60", "480p"), "480p")
+        XCTAssertEqual(pick("1080p60", "720p60", "480p", "360p", "audio_only"), "720p60")
+        XCTAssertEqual(pick("360p", "1080p60", "720p60", "audio_only"), "720p60")
+        XCTAssertEqual(pick("720p60", "1080p60", "480p"), "480p")
+        XCTAssertEqual(pick("720p60", "1080p60", "720p", "480p"), "720p")
+        XCTAssertEqual(pick("720p", "1080p60", "720p60", "480p"), "480p")
+        XCTAssertEqual(pick("720p30", "1080p60", "720p", "480p"), "720p")
+    }
+
+    func testPreselectionWithoutHeights() {
+        XCTAssertEqual(pick("audio_only", "720p", "audio_only"), "audio_only")
+        XCTAssertEqual(pick("audio_only", "720p", "480p"), "720p")
+        XCTAssertEqual(pick("720p", "live"), "live")
+        XCTAssertNil(pick("720p"))
+    }
+}
+
+final class LinkTests: XCTestCase {
+    func testChannels() {
+        let clean = [
+            "https://www.twitch.tv/Some_Channel": "https://www.twitch.tv/some_channel",
+            "https://twitch.tv/a/?referrer=raid,x#top": "https://www.twitch.tv/a",
+            "http://m.twitch.tv/a": "https://www.twitch.tv/a",
+            "https://www.twitch.tv/popout/a/chat?popout=": "https://www.twitch.tv/a",
+            "https://player.twitch.tv/?channel=a&parent=b": "https://www.twitch.tv/a",
+            "https://kick.com/some-one?x=1,2": "https://kick.com/some-one",
+            "https://player.kick.com/a": "https://kick.com/a",
+        ]
+        for (url, expected) in clean {
+            let link = StreamLink(url)
+            XCTAssertEqual(link?.isLive, true, url)
+            XCTAssertEqual(link?.chatURL, expected, url)
+            XCTAssertEqual(link?.playbackURL, expected, url)
+        }
+    }
+
+    func testNotLive() {
+        for url in ["https://www.twitch.tv/videos/123", "https://www.twitch.tv/directory", "https://clips.twitch.tv/Abc",
+                    "https://www.twitch.tv/a/clip/Abc", "https://www.twitch.tv/", "https://kick.com/a/videos/1-2",
+                    "https://kick.com/browse", "https://nottwitch.tv/a", "https://www.youtube.com/watch?v=1"] {
+            let link = StreamLink(url)
+            XCTAssertEqual(link?.isLive, false, url)
+            XCTAssertEqual(link?.playbackURL, url)
+        }
+        XCTAssertEqual(StreamLink("https://a.b/c?d=1,2")?.chatURL, "https://a.b/c?d=1%2C2")
+    }
+
+    func testOnlyWebLinks() {
+        XCTAssertNotNil(StreamLink("  HTTPS://a.b/c \n"))
+        for text in ["", "twitch.tv/a", "ftp://a.b", "file:///etc/hosts", "javascript:alert(1)", "https://", "https://a b", "--x"] {
+            XCTAssertNil(StreamLink(text), text)
+        }
+    }
+}
+
+final class FailureTests: XCTestCase {
+    func parse(_ json: String, errors: String = "") -> Result<StreamInfo, Failure> {
+        StreamInfo.parse(Data(json.utf8), errors: Data(errors.utf8))
+    }
+
+    func testStreamlinkErrors() {
+        XCTAssertEqual(Failure(streamlinkError: "No plugin can handle URL: https://example.com"), .unsupportedSite)
+        XCTAssertEqual(Failure(streamlinkError: "error: No playable streams found on this URL: x"), .offline)
+        XCTAssertEqual(Failure(streamlinkError: "error: The specified stream(s) '1p' could not be found.\n"), .qualityGone)
+        XCTAssertEqual(Failure(streamlinkError: "Traceback\n[cli][error] Unable to open URL: x\n\n"), .streamlink("Unable to open URL: x"))
+        XCTAssertEqual(Failure(reconnectError: "error: No playable streams found on this URL: x"), .streamEnded)
+        XCTAssertEqual(Failure(reconnectError: "error: Unable to open URL"), .connectionLost)
+    }
+
+    func testLookupReplies() {
+        XCTAssertEqual(parse(#"{"error": "No plugin can handle URL: x"}"#), .failure(.unsupportedSite))
+        XCTAssertEqual(parse(#"{"streams": {}}"#), .failure(.offline))
+        XCTAssertEqual(parse("", errors: "boom"), .failure(.streamlink("boom")))
+        XCTAssertEqual(parse(#"{"metadata": {"author": " A ", "title": "B\nC"}, "streams": {"best": {}, "720p": {}, "1080p60": {}}}"#),
+                       .success(StreamInfo(qualities: [Quality("1080p60"), Quality("720p")], title: "A – B C")))
+        XCTAssertEqual(parse(#"{"metadata": {"author": null}, "streams": {"live": {}}}"#),
+                       .success(StreamInfo(qualities: [Quality("live")], title: nil)))
+    }
+
+    func testEveryTextHasTwoLanguages() {
+        let all: [Failure] = [.offline, .unsupportedSite, .qualityGone, .streamlink(""), .streamlinkMissing, .ffmpegMissing,
+                              .pythonMissing, .iinaMissing, .iinaDidNotStart, .browserAccessDenied(browser: "Safari"),
+                              .unsupportedBrowser(nil), .noLink(browser: "Safari"), .notWebLink, .streamEnded, .connectionLost]
+        defer { Language.current = .en }
+        for failure in all {
+            Language.current = .en
+            let en = failure.title + failure.message
+            Language.current = .ru
+            XCTAssertNotEqual(en, failure.title + failure.message)
+        }
+    }
+}
+
+class FolderTestCase: XCTestCase {
+    var folder = ""
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.path + "/s2i-" + UUID().uuidString.prefix(8)
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    }
+    override func tearDown() { try? FileManager.default.removeItem(atPath: folder) }
+
+    @discardableResult
+    func file(_ path: String, _ text: String, executable: Bool = false) throws -> String {
+        let full = "\(folder)/\(path)"
+        try FileManager.default.createDirectory(atPath: (full as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try text.write(toFile: full, atomically: true, encoding: .utf8)
+        if executable { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: full) }
+        return full
+    }
+}
+
+final class FinderTests: FolderTestCase {
+    func testPlugin() throws {
+        XCTAssertFalse(ChatPlugin.isInstalled(in: folder + "/missing"))
+        try file("a.iinaplugin/Info.json", #"{"identifier": "io.iina.ytdl"}"#)
+        try file("b.iinaplugin/Info.json", "broken")
+        try file("c.other/Info.json", #"{"identifier": "app.iina-stream-chat"}"#)
+        XCTAssertFalse(ChatPlugin.isInstalled(in: folder))
+        try FileManager.default.createSymbolicLink(atPath: folder + "/chat.iinaplugin-dev", withDestinationPath: folder + "/c.other")
+        XCTAssertTrue(ChatPlugin.isInstalled(in: folder))
+        try FileManager.default.removeItem(atPath: folder + "/chat.iinaplugin-dev")
+        try file("d.iinaplugin/Info.json", #"{"identifier": "app.iina-stream-chat"}"#)
+        XCTAssertTrue(ChatPlugin.isInstalled(in: folder))
+    }
+
+    func testTools() throws {
+        var finder = ToolFinder()
+        finder.binDirs = [folder + "/bin"]
+        finder.appDirs = [folder + "/apps"]
+        finder.extraPythons = []
+        XCTAssertEqual(finder.all(), .failure(.streamlinkMissing))
+        let streamlink = try file("bin/streamlink", "#!/usr/bin/python3\n", executable: true)
+        XCTAssertEqual(finder.all(), .failure(.iinaMissing))
+        let iina = try file("apps/IINA.app/Contents/MacOS/iina-cli", "", executable: true)
+        XCTAssertEqual(finder.all(), .failure(.ffmpegMissing))
+        let ffmpeg = try file("bin/ffmpeg", "", executable: true)
+        XCTAssertEqual(finder.all(), .failure(.pythonMissing), "the system stub must not be used")
+        let brew = try file("bin/python3", "", executable: true)
+        XCTAssertEqual(finder.all(), .success(Tools(streamlink: streamlink, ffmpeg: ffmpeg, python: brew, iinaCLI: iina)))
+        let own = try file("venv/bin/python", "", executable: true)
+        try file("bin/streamlink", "#!\(own) -I\nimport x\n", executable: true)
+        XCTAssertEqual(finder.python(streamlink: streamlink), own)
+        try file("bin/streamlink", "#!/usr/bin/env python3\n", executable: true)
+        XCTAssertEqual(finder.python(streamlink: streamlink), brew)
+    }
+}
+
+final class LogTests: FolderTestCase {
+    func testAppLogIsLimited() {
+        let logs = LogStore(folder: folder, maxBytes: 1000)
+        for _ in 0..<200 { logs.write(String(repeating: "x", count: 80)) }
+        for name in ["app.log", "app.log.1"] {
+            let size = (try? FileManager.default.attributesOfItem(atPath: "\(folder)/\(name)"))?[.size] as? Int
+            XCTAssertLessThan(size ?? .max, 1200)
+        }
+    }
+
+    func testOldSessionsAreRemovedExceptActive() throws {
+        let logs = LogStore(folder: folder, keptSessions: 3)
+        var ids: [String] = []
+        for n in 0..<6 {
+            let files = logs.newSession(active: Set(ids.prefix(1)), date: Date(timeIntervalSince1970: Double(n) * 60))
+            ids.append(files.id)
+            for path in [files.player, files.mpv] { try "x".write(toFile: path, atomically: true, encoding: .utf8) }
+        }
+        let left = Set(try FileManager.default.contentsOfDirectory(atPath: folder))
+        XCTAssertEqual(left, Set(([ids[0]] + ids.suffix(3)).flatMap { ["player-\($0).log", "mpv-\($0).log"] }))
+    }
+}
+
+final class ProcessTests: FolderTestCase {
+    func isAlive(_ pid: Int32) -> Bool { Darwin.kill(pid, 0) == 0 }
+
+    func testCollectsOutput() throws {
+        let done = expectation(description: "exit")
+        // More than a pipe holds, on both streams.
+        _ = try ChildProcess("/bin/sh", ["-c", "head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2; exit 3"]) {
+            XCTAssertEqual($0.status, 3)
+            XCTAssertEqual($0.output.count, 300000)
+            XCTAssertEqual($0.errors.count, 300000)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 10)
+    }
+
+    func testKillStopsChildrenToo() throws {
+        let started = expectation(description: "child"), done = expectation(description: "exit")
+        var grandchild: Int32 = 0
+        let process = try ChildProcess("/bin/sh", ["-c", "sleep 60 & echo $!; wait"], onLine: {
+            grandchild = Int32($0) ?? 0
+            started.fulfill()
+        }, onExit: { _ in done.fulfill() })
+        wait(for: [started], timeout: 5)
+        XCTAssertTrue(isAlive(grandchild))
+        process.kill()
+        wait(for: [done], timeout: 5)
+        usleep(200_000)
+        XCTAssertFalse(isAlive(grandchild))
+    }
+
+    func testLeftoversDieWithTheLeader() throws {
+        let done = expectation(description: "exit")
+        var grandchild: Int32 = 0
+        _ = try ChildProcess("/bin/sh", ["-c", "sleep 60 & echo $!"], onLine: { grandchild = Int32($0) ?? 0 },
+                             onExit: { _ in done.fulfill() })
+        wait(for: [done], timeout: 5)
+        usleep(200_000)
+        XCTAssertGreaterThan(grandchild, 0)
+        XCTAssertFalse(isAlive(grandchild))
+    }
+
+    func testMissingProgram() {
+        XCTAssertThrowsError(try ChildProcess("/nonexistent", []) { _ in })
+    }
+
+    func testSessionEvents() throws {
+        func run(_ body: String) throws -> [PlayerSession.Event] {
+            let script = try file("script", body)
+            let done = expectation(description: "finished")
+            var events: [PlayerSession.Event] = []
+            let session = try PlayerSession(
+                link: StreamLink("https://kick.com/a")!, quality: "best", title: "t",
+                tools: Tools(streamlink: "s", ffmpeg: "f", python: "/bin/sh", iinaCLI: "i"), script: script,
+                files: LogStore(folder: folder).newSession()) {
+                    events.append($0)
+                    if $0 == .finished { done.fulfill() }
+                }
+            wait(for: [done], timeout: 5)
+            withExtendedLifetime(session) {}
+            return events
+        }
+        // /bin/sh -I is ignoreeof, so a shell script can stand in for the Python one.
+        XCTAssertEqual(try run(#"echo '{"event":"failed","source":"stream","error":"error: No playable streams found on x"}'"#),
+                       [.failed(.offline), .finished])
+        XCTAssertEqual(try run(#"echo '{"event":"started"}'; echo '{"event":"ended","error":""}'; echo '{"event":"closed"}'"#),
+                       [.started, .ended(.connectionLost), .finished])
+        let crashed = try run("exit 4")
+        XCTAssertEqual(crashed.count, 2)
+        guard case .failed(.unexpected) = crashed.first else { return XCTFail("\(crashed)") }
+    }
+}

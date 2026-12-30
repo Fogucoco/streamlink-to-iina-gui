@@ -1,0 +1,121 @@
+import Foundation
+
+/// The two languages of the app. The system picks one through CFBundleLocalizations.
+public enum Language {
+    case en, ru
+
+    public static var current: Language =
+        Bundle.main.preferredLocalizations.first?.hasPrefix("ru") == true ? .ru : .en
+}
+
+public func tr(_ en: String, _ ru: String) -> String { Language.current == .ru ? ru : en }
+
+/// Everything that can go wrong, with a text for people.
+public enum Failure: Error, Equatable {
+    case offline
+    case unsupportedSite
+    case qualityGone
+    case streamlink(String)
+    case streamlinkMissing, ffmpegMissing, pythonMissing, iinaMissing
+    case iinaDidNotStart
+    case browserAccessDenied(browser: String)
+    case unsupportedBrowser(String?)
+    case noLink(browser: String)
+    case notWebLink
+    case streamEnded
+    case connectionLost
+    case unexpected(String)
+
+    /// Turns an error text of streamlink into a failure.
+    public init(streamlinkError text: String) {
+        let text = Self.clean(text)
+        if text.contains("No plugin can handle URL") {
+            self = .unsupportedSite
+        } else if text.contains("No playable streams found") {
+            self = .offline
+        } else if text.contains("The specified stream(s)") && text.contains("could not be found") {
+            self = .qualityGone
+        } else {
+            self = .streamlink(text)
+        }
+    }
+
+    /// Why a live stream could not be resumed after all attempts.
+    public init(reconnectError text: String) {
+        self = Failure(streamlinkError: text) == .offline ? .streamEnded : .connectionLost
+    }
+
+    /// The last line that says something, without streamlink's "error:" prefixes.
+    static func clean(_ text: String) -> String {
+        let line = text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { !$0.isEmpty } ?? ""
+        return String(line.trimmingPrefix(/(?:\[[^\]]*\])*\s*(?:error:\s*)?/).prefix(400))
+    }
+
+    public var title: String {
+        switch self {
+        case .offline: return tr("The stream is offline", "Стрим сейчас не идёт")
+        case .unsupportedSite: return tr("This site is not supported", "Этот сайт не поддерживается")
+        case .qualityGone: return tr("This quality is not available", "Это качество недоступно")
+        case .streamlink: return tr("streamlink reported an error", "streamlink сообщил об ошибке")
+        case .streamlinkMissing: return tr("streamlink was not found", "streamlink не найден")
+        case .ffmpegMissing: return tr("ffmpeg was not found", "ffmpeg не найден")
+        case .pythonMissing: return tr("Python was not found", "Python не найден")
+        case .iinaMissing: return tr("IINA was not found", "IINA не найдена")
+        case .iinaDidNotStart: return tr("IINA did not start", "IINA не запустилась")
+        case .browserAccessDenied(let browser):
+            return tr("No access to \(browser)", "Нет доступа к \(browser)")
+        case .unsupportedBrowser: return tr("Can’t read the link from this app", "Не удаётся взять ссылку из этого приложения")
+        case .noLink: return tr("There is no link in the tab", "Во вкладке нет ссылки")
+        case .notWebLink: return tr("This is not a web link", "Это не веб-ссылка")
+        case .streamEnded: return tr("The stream has ended", "Стрим закончился")
+        case .connectionLost: return tr("The connection was lost", "Соединение потеряно")
+        case .unexpected: return tr("Something went wrong", "Что-то пошло не так")
+        }
+    }
+
+    public var message: String {
+        switch self {
+        case .offline:
+            return tr("There is nothing to play on this page right now.", "На этой странице сейчас нечего воспроизводить.")
+        case .unsupportedSite:
+            return tr("streamlink can’t play videos from this page.", "streamlink не умеет открывать видео с этой страницы.")
+        case .qualityGone:
+            return tr("The stream no longer has it. Open the link again and choose another one.",
+                      "У стрима его больше нет. Откройте ссылку ещё раз и выберите другое.")
+        case .streamlink(let text):
+            return text.isEmpty ? tr("It gave no details. See the log in ~/Library/Logs/Streamlink to IINA.",
+                                     "Подробностей нет. Посмотрите журнал в ~/Library/Logs/Streamlink to IINA.") : text
+        case .streamlinkMissing: return Self.install("brew install streamlink")
+        case .ffmpegMissing: return Self.install("brew install ffmpeg")
+        case .pythonMissing: return Self.install("brew install python")
+        case .iinaMissing: return Self.install("brew install --cask iina")
+        case .iinaDidNotStart:
+            return tr("Try to open IINA by hand, then start the stream again.",
+                      "Попробуйте открыть IINA вручную, а потом запустите стрим ещё раз.")
+        case .browserAccessDenied(let browser):
+            return tr("Turn on \(browser) for Streamlink to IINA in System Settings > Privacy & Security > Automation, then try again.",
+                      "Включите \(browser) для Streamlink to IINA в «Системных настройках» > «Конфиденциальность и безопасность» > «Автоматизация» и попробуйте ещё раз.")
+        case .unsupportedBrowser(let name):
+            let app = name ?? tr("This app", "Это приложение")
+            return tr("\(app) is not supported. Paste the link by hand.",
+                      "\(app) не поддерживается. Вставьте ссылку вручную.")
+        case .noLink(let browser):
+            return tr("The front tab in \(browser) has no web page. Paste the link by hand.",
+                      "В активной вкладке \(browser) нет веб-страницы. Вставьте ссылку вручную.")
+        case .notWebLink:
+            return tr("The link must start with http:// or https://.", "Ссылка должна начинаться с http:// или https://.")
+        case .streamEnded:
+            return tr("The channel is no longer live.", "Канал больше не ведёт эфир.")
+        case .connectionLost:
+            return tr("All attempts to reconnect to the stream failed.", "Все попытки переподключиться к стриму не удались.")
+        case .unexpected(let text): return text
+        }
+    }
+
+    private static func install(_ command: String) -> String {
+        tr("Install it with Homebrew. Run this in Terminal:\n\n\(command)",
+           "Установите через Homebrew. Выполните в Терминале:\n\n\(command)")
+    }
+}
