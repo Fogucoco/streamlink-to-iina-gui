@@ -1,0 +1,9 @@
+.build/
+build/
+dist/
+*.log
+*.log.*
+__pycache__/
+.DS_Store
+.claude/
+CLAUDE.local.md
