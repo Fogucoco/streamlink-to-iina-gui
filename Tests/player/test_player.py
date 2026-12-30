@@ -1,0 +1,252 @@
+"""Tests for the bundled player script with stand-ins for streamlink, ffmpeg and IINA.
+
+Run: python3 -I Tests/player/test_player.py
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SCRIPT = os.path.join(ROOT, "Resources", "safari-to-iina-player")
+
+# Runs the real script with short delays.
+WRAPPER = """
+import importlib.machinery, importlib.util, sys
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("player", sys.argv[1])
+module = importlib.util.module_from_spec(importlib.util.spec_from_loader("player", loader))
+loader.exec_module(module)
+module.POLL = 0.1
+module.RETRY_DELAYS = [0.1, 0.1, 0.1]
+sys.argv = sys.argv[1:]
+module.main()
+"""
+
+# Each run takes the next step of the plan: "data SECONDS", "offline" or "silent".
+STREAMLINK = """
+import os, sys, time
+d = os.environ["FAKE_DIR"]
+with open(d + "/streamlink.runs", "a") as f: f.write(f"{os.getpid()}\\n")
+run = len(open(d + "/streamlink.runs").readlines()) - 1
+plan = open(d + "/plan").read().split(",")
+step = plan[min(run, len(plan) - 1)].split()
+if step[0] == "offline":
+    print("error: No playable streams found on this URL: x", file=sys.stderr)
+    sys.exit(1)
+if step[0] == "silent":
+    time.sleep(60)
+end = time.time() + float(step[1])
+while time.time() < end:
+    sys.stdout.buffer.write(b"x" * 1000); sys.stdout.buffer.flush(); time.sleep(0.02)
+"""
+
+FFMPEG = """
+import os, sys
+with open(os.environ["FAKE_DIR"] + "/ffmpeg.runs", "a") as f: f.write(f"{os.getpid()}\\n")
+while data := os.read(0, 65536):
+    os.write(1, data)
+"""
+
+# Answers mpv's IPC, plays stdin and "closes its window" when the file "close" appears.
+IINA = """
+import json, os, socket, sys, threading, time
+d = os.environ["FAKE_DIR"]
+json.dump({"args": sys.argv[1:], "sid": os.getsid(0)}, open(d + "/iina.json", "w"))
+print("noise on stdout", flush=True)
+if os.path.exists(d + "/iina-broken"): sys.exit(1)
+state = {"time-pos": None, "pause": False, "speed": 1, "paused-for-cache": False,
+         "demuxer-cache-duration": 5, "eof-reached": os.path.exists(d + "/false-eof"), "idle-active": False}
+def read():
+    while data := os.read(0, 65536):
+        state["time-pos"] = (state["time-pos"] or 0) + len(data)
+    open(d + "/iina.eof", "w").close()
+threading.Thread(target=read, daemon=True).start()
+def serve(c):
+    for line in c.makefile("rb"):
+        r = json.loads(line); cmd = r["command"]
+        if cmd[0] == "loadfile":
+            state["eof-reached"] = False
+            open(d + "/reloaded", "w").close()
+        c.sendall(json.dumps({"request_id": r["request_id"], "error": "success", "data": state.get(cmd[1])}).encode() + b"\\n")
+path = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--mpv-input-ipc-server="))
+s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen()
+def accept():
+    while True: threading.Thread(target=serve, args=(s.accept()[0],), daemon=True).start()
+threading.Thread(target=accept, daemon=True).start()
+while not os.path.exists(d + "/close"): time.sleep(0.05)
+os._exit(0)
+"""
+
+
+class Session:
+    def __init__(self, plan, live=False, chat_url="https://www.twitch.tv/a", files=()):
+        self.temp = tempfile.TemporaryDirectory(prefix="t", dir=os.environ.get("TMPDIR"))
+        self.dir = self.temp.name
+        self.write("plan", plan)
+        for name in files:
+            self.write(name, "")
+        for name, code in (("streamlink", STREAMLINK), ("ffmpeg", FFMPEG), ("iina-cli", IINA)):
+            self.write(name, f"#!{sys.executable} -I\n{code}")
+            os.chmod(self.path(name), 0o755)
+        self.log = open(self.path("log"), "w")
+        self.process = subprocess.Popen(
+            [sys.executable, "-I", "-c", WRAPPER, SCRIPT, *(["--live"] if live else []),
+             f"--streamlink={self.path('streamlink')}", f"--ffmpeg={self.path('ffmpeg')}",
+             f"--iina-cli={self.path('iina-cli')}", f"--mpv-log={self.path('mpv.log')}",
+             f"--chat-url={chat_url}", "--title=-A title", "https://www.twitch.tv/a?x=1,2", "720p60"],
+            stdout=subprocess.PIPE, stderr=self.log, text=True,
+            env={**os.environ, "FAKE_DIR": self.dir, "TMPDIR": self.dir})
+
+    def path(self, name):
+        return os.path.join(self.dir, name)
+
+    def write(self, name, text):
+        with open(self.path(name), "w") as f:
+            f.write(text)
+
+    def wait_for(self, condition, what, timeout=15):
+        end = time.time() + timeout
+        while not condition():
+            if time.time() > end or self.process.poll() is not None:
+                raise AssertionError(f"did not happen: {what}, see {self.log_text()}")
+            time.sleep(0.03)
+
+    def log_text(self):
+        with open(self.path("log")) as f:
+            return f.read()
+
+    def exists(self, name):
+        return os.path.exists(self.path(name))
+
+    def runs(self, name):
+        """Process ids of every start of a stand-in."""
+        if not self.exists(name + ".runs"):
+            return []
+        with open(self.path(name + ".runs")) as f:
+            return [int(x) for x in f]
+
+    def finish(self):
+        """Wait for the script and return its events."""
+        out, _ = self.process.communicate(timeout=20)
+        self.log.close()
+        return [json.loads(line) for line in out.splitlines()]
+
+    def iina(self):
+        with open(self.path("iina.json")) as f:
+            return json.load(f)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+class PlayerTests(unittest.TestCase):
+    def session(self, *args, **kwargs):
+        s = Session(*args, **kwargs)
+        self.addCleanup(s.temp.cleanup)
+        self.addCleanup(lambda: s.write("close", ""))
+        return s
+
+    def assert_nothing_left(self, s):
+        for pid in s.runs("streamlink") + s.runs("ffmpeg"):
+            self.assertFalse(alive(pid), f"process {pid} is still there")
+
+    def names(self, events):
+        return [e["event"] for e in events]
+
+    def test_offline_channel_fails_without_opening_iina(self):
+        s = self.session("offline", live=True)
+        events = s.finish()
+        self.assertEqual(self.names(events), ["failed"])
+        self.assertEqual(events[0]["source"], "stream")
+        self.assertIn("No playable streams found", events[0]["error"])
+        self.assertFalse(s.exists("iina.json"))
+        self.assertEqual(len(s.runs("streamlink")), 1)
+
+    def test_live_stream_reconnects_in_the_same_window(self):
+        s = self.session("data 1,offline,data 30", live=True)
+        s.wait_for(lambda: len(s.runs("streamlink")) == 3, "third connection")
+        time.sleep(0.5)
+        self.assertFalse(s.exists("iina.eof"))
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish()), ["started", "closed"])
+        self.assert_nothing_left(s)
+
+    def test_live_stream_that_is_over_sends_ended(self):
+        s = self.session("data 1,offline", live=True)
+        s.wait_for(lambda: s.exists("iina.eof"), "end of the pipe")
+        s.write("close", "")
+        events = s.finish()
+        self.assertEqual(self.names(events), ["started", "ended", "closed"])
+        self.assertIn("No playable streams found", events[1]["error"])
+        self.assertEqual(len(s.runs("streamlink")), 4)
+
+    def test_recording_ends_quietly(self):
+        s = self.session("data 1")
+        s.wait_for(lambda: s.exists("iina.eof"), "end of the pipe")
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish()), ["started", "closed"])
+        self.assertEqual(len(s.runs("streamlink")), 1)
+
+    def test_false_end_of_stream_reloads(self):
+        s = self.session("data 30", live=True, files=["false-eof"])
+        s.wait_for(lambda: s.exists("reloaded"), "reload")
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish()), ["started", "closed"])
+        self.assert_nothing_left(s)
+
+    def test_two_sessions_are_independent(self):
+        a, b = self.session("data 30", live=True), self.session("data 30", live=True)
+        for s in (a, b):
+            s.wait_for(lambda s=s: s.exists("iina.json"), "IINA")
+        a.write("close", "")
+        self.assertEqual(self.names(a.finish()), ["started", "closed"])
+        self.assert_nothing_left(a)
+        self.assertIsNone(b.process.poll())
+        self.assertTrue(alive(b.runs("streamlink")[0]))
+        b.write("close", "")
+        self.assertEqual(self.names(b.finish()), ["started", "closed"])
+        self.assert_nothing_left(b)
+
+    def test_iina_arguments(self):
+        s = self.session("data 30", chat_url="https://www.twitch.tv/clean")
+        s.wait_for(lambda: s.exists("iina.json"), "IINA")
+        s.write("close", "")
+        s.finish()
+        info = s.iina()
+        self.assertIn("--mpv-script-opts=iina-stream-chat-url=https://www.twitch.tv/clean", info["args"])
+        self.assertIn("--mpv-force-media-title=-A title", info["args"])
+        self.assertIn(f"--mpv-log-file={s.path('mpv.log')}", info["args"])
+        self.assertNotEqual(info["sid"], os.getsid(0))
+
+    def test_broken_iina_is_reported(self):
+        events = self.session("data 30", files=["iina-broken"]).finish()
+        self.assertEqual(self.names(events), ["started", "failed"])
+        self.assertEqual(events[1]["source"], "iina")
+
+    def test_cancel_before_data_leaves_nothing(self):
+        s = self.session("silent", live=True)
+        s.wait_for(lambda: s.runs("streamlink") and s.runs("ffmpeg"), "processes")
+        s.process.send_signal(signal.SIGTERM)
+        self.assertEqual(s.finish(), [])
+        self.assertFalse(s.exists("iina.json"))
+        self.assert_nothing_left(s)
+
+    def test_never_uses_the_system_stub(self):
+        with open(SCRIPT) as f:
+            header = f.read().split('"""')[0]
+        code = [line for line in header.splitlines() if not line.startswith("#")]
+        self.assertNotIn("/usr/bin/python3", "\n".join(code))
+
+
+if __name__ == "__main__":
+    unittest.main()
