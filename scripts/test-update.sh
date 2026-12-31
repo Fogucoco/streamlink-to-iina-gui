@@ -41,7 +41,7 @@ check() {
   make "$dir/new" $id $port 99.0.0
   mkdir "$dir/feed"
   ditto -c -k --keepParent "$dir/new/Test.app" "$dir/feed/Test.zip"
-  "$tools/generate_appcast" --account streamlink-to-iina --maximum-deltas 0 \
+  "$tools/generate_appcast" --maximum-deltas 0 \
     --download-url-prefix "http://localhost:$port/" "$dir/feed" >/dev/null
   if [[ $1 == changed ]]; then
     printf 'X' | dd of="$dir/feed/Test.zip" bs=1 seek=200000 conv=notrunc 2>/dev/null
