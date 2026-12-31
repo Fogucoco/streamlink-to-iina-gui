@@ -1,11 +1,14 @@
 # Streamlink to IINA
 
-> [!NOTE]
-> This app is entirely vibe-coded: all of its code was written by AI. Contributions are welcome. There are no special rules for them, so please follow common best practices.
+<img src="docs/images/icon.png" alt="Streamlink to IINA app icon" width="96" align="right">
 
-A small macOS app that plays the page open in your browser in [IINA](https://iina.io), through [streamlink](https://streamlink.github.io).
+Watch Twitch and Kick streams in [IINA](https://iina.io) on macOS. Streamlink to IINA is a small native GUI for [streamlink](https://streamlink.github.io): it takes the page open in your browser and plays it in IINA instead of the web player.
 
 Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any other page streamlink supports. Pick a quality, press **Play**, and the stream opens in IINA.
+
+<img src="docs/images/choose-quality.png" alt="Choosing the quality of a Twitch stream before it opens in IINA" width="400">
+
+## Features
 
 - Remembers the quality you picked last.
 - **Play Best Now** starts the best quality without waiting for the list.
@@ -58,6 +61,12 @@ If the service is missing from the menu, turn it on in **System Settings > Keybo
 
 After playback starts, the app has no window and no icon. It quits by itself when the last player is closed.
 
+## When a stream drops or ends
+
+If the connection breaks, the app shows what it is doing and reconnects in the same IINA window. If the channel goes offline, it can wait for the stream to come back.
+
+<img src="docs/images/reconnecting.png" alt="Reconnecting to a live stream after a dropped connection" width="400"> <img src="docs/images/wait-for-stream.png" alt="Waiting for an offline channel to come back" width="400">
+
 ## Chat beside the video
 
 Twitch and Kick chat in IINA's sidebar comes from a separate plugin, [iina-stream-chat](https://github.com/Fogucoco/iina-stream-chat). It is optional.
@@ -83,6 +92,10 @@ You need Xcode.
 ./scripts/test-update.sh  # updates a test copy of the built app (needs the update key)
 ./scripts/package.sh    # zip and update feed for a release, in dist/ (needs the update key)
 ```
+
+## Contributing
+
+This app is entirely vibe-coded: all of its code was written by AI. Contributions are welcome. There are no special rules for them, so please follow common best practices.
 
 ## License
 
