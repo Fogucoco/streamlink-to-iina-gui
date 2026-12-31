@@ -59,18 +59,30 @@ enum Drawing {
             ] as [(String, (StreamModel) -> Void)] {
                 let model = StreamModel(typed: true)
                 setUp(model)
-                let view = NSHostingView(rootView: StreamView(model: model, close: {}).background(Color(nsColor: .windowBackgroundColor)))
-                let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.titled],
-                                      backing: .buffered, defer: false)
-                window.contentView = view
-                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-                window.setContentSize(view.fittingSize)
-                view.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-                guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
-                view.cacheDisplay(in: view.bounds, to: rep)
-                try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name)-\(language).png"))
+                try save(StreamView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
+            }
+            for (name, phase, seconds, canTry) in [
+                ("wait-checking", .checking, 0, false), ("wait-paused", .paused(.offline), 12, true),
+                ("wait-limited", .paused(.rateLimited), 118, false), ("wait-gaveup", .gaveUp, 0, false),
+            ] as [(String, WaitModel.Phase, Int, Bool)] {
+                let model = WaitModel(link: StreamLink("https://www.twitch.tv/some_channel")!, title: "some_channel")
+                model.preview(phase, secondsLeft: seconds, canTryNow: canTry)
+                try save(WaitView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
             }
         }
+    }
+
+    private static func save(_ content: some View, to path: String) throws {
+        let view = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.contentView = view
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        window.setContentSize(view.fittingSize)
+        view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 }

@@ -65,12 +65,14 @@ final class StreamWindowController: NSWindowController, NSWindowDelegate {
 final class Dialog: NSObject, NSWindowDelegate {
     private let failure: Failure
     private let alert: NSAlert
-    private let onClosed: (Dialog) -> Void
+    private let onClosed: (Dialog, _ choseWaiting: Bool) -> Void
 
-    init(_ failure: Failure, context: String?, onClosed: @escaping (Dialog) -> Void) {
+    /// `offersWaiting` adds a button for a stream that may come back.
+    init(_ failure: Failure, context: String?, offersWaiting: Bool, onClosed: @escaping (Dialog, Bool) -> Void) {
         self.failure = failure
         self.onClosed = onClosed
         alert = Self.makeAlert(failure, context: context)
+        if offersWaiting { alert.addButton(withTitle: tr("Wait for the Stream", "Подождать стрим")) }
         super.init()
     }
 
@@ -90,10 +92,13 @@ final class Dialog: NSObject, NSWindowDelegate {
     }
 
     @objc private func pressed(_ sender: NSButton) {
+        let response = NSApplication.ModalResponse(rawValue: sender.tag)
         alert.window.orderOut(nil)
-        Self.handle(NSApplication.ModalResponse(rawValue: sender.tag), failure)
-        onClosed(self)
+        Self.handle(response, failure)
+        onClosed(self, response == .alertSecondButtonReturn)
     }
+
+    func dismiss() { alert.window.orderOut(nil) }
 
     static func makeAlert(_ failure: Failure, context: String? = nil) -> NSAlert {
         let alert = NSAlert()

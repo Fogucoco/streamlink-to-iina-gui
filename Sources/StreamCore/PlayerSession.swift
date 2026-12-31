@@ -9,7 +9,7 @@ public final class PlayerSession {
         case opened(pid: Int32)
         /// Nothing was played.
         case failed(Failure)
-        /// A live stream is over or could not be resumed.
+        /// A live stream is offline or could not be resumed. The session holds until `resume` or `stop`.
         case ended(Failure)
         /// The script and its processes are gone. Always the last event.
         case finished
@@ -31,7 +31,7 @@ public final class PlayerSession {
         if let geometry = IINASettings.windowGeometry() { arguments.append("--geometry=\(geometry)") }
         if link.isLive { arguments.append("--live") }
         arguments += [link.playbackURL, quality]
-        process = try ChildProcess(tools.python, arguments, errorFile: files.player,
+        process = try ChildProcess(tools.python, arguments, errorFile: files.player, hasInput: true,
                                    onLine: { [weak self] in self?.handle($0) },
                                    onExit: { [self] in finish(status: $0.status) })
     }
@@ -41,6 +41,12 @@ public final class PlayerSession {
         cancelled = true
         process?.terminate()
     }
+
+    /// Starts the stream again in the same IINA window. Only after `.ended`.
+    public func resume() { process?.send("resume") }
+
+    /// Lets IINA play what is left. Only after `.ended`.
+    public func stop() { process?.send("stop") }
 
     private func handle(_ line: String) {
         guard !cancelled,

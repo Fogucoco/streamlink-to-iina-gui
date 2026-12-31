@@ -162,6 +162,52 @@ final class FinderTests: FolderTestCase {
     }
 }
 
+final class WaitPlanTests: XCTestCase {
+    let start = Date(timeIntervalSince1970: 0)
+    func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
+
+    func testAutomaticChecks() {
+        var plan = WaitPlan(start: start), now = start, checks = 0
+        while plan.checkFinished(.offline, at: now.addingTimeInterval(2)) {
+            checks += 1
+            XCTAssertGreaterThanOrEqual(plan.nextCheck.timeIntervalSince(now), 15)
+            now = plan.nextCheck
+        }
+        XCTAssertGreaterThanOrEqual(now, at(14 * 60))
+        XCTAssertLessThan(checks, 40)
+    }
+
+    func testTryNowCannotBeAbused() {
+        var plan = WaitPlan(start: start), checks = 0, now = start
+        XCTAssertTrue(plan.checkFinished(.offline, at: now))
+        XCTAssertFalse(plan.pressTryNow(at: at(4)))
+        // Pressing all the time for ten minutes, every check taking one second.
+        while now < at(600) {
+            now = now.addingTimeInterval(0.5)
+            if plan.pressTryNow(at: now) || now >= plan.nextCheck {
+                checks += 1
+                now = now.addingTimeInterval(1)
+                XCTAssertTrue(plan.checkFinished(.offline, at: now))
+            }
+        }
+        XCTAssertLessThan(checks, 50)
+    }
+
+    func testRateLimitBlocksTryNow() {
+        var plan = WaitPlan(start: start)
+        XCTAssertTrue(plan.checkFinished(.rateLimited, at: at(1)))
+        XCTAssertFalse(plan.pressTryNow(at: at(100)))
+        XCTAssertEqual(plan.nextCheck, at(121))
+    }
+
+    func testOutcomes() {
+        XCTAssertEqual(WaitPlan.Outcome(.offline), .offline)
+        XCTAssertEqual(WaitPlan.Outcome(.streamlink("Unable to open URL: x")), .connectionFailed)
+        XCTAssertEqual(WaitPlan.Outcome(.streamlink("429 Client Error: Too Many Requests")), .rateLimited)
+        XCTAssertNil(WaitPlan.Outcome(.unsupportedSite))
+    }
+}
+
 final class IINASettingsTests: XCTestCase {
     func testOwnWindowSizeWins() throws {
         let name = "s2i-test-\(UUID().uuidString)"
@@ -241,6 +287,17 @@ final class ProcessTests: FolderTestCase {
         usleep(200_000)
         XCTAssertGreaterThan(grandchild, 0)
         XCTAssertFalse(isAlive(grandchild))
+    }
+
+    func testSend() throws {
+        let done = expectation(description: "exit")
+        let process = try ChildProcess("/bin/sh", ["-c", "read x; echo got $x"], hasInput: true) {
+            XCTAssertEqual(String(decoding: $0.output, as: UTF8.self), "got resume\n")
+            done.fulfill()
+        }
+        process.send("resume")
+        wait(for: [done], timeout: 5)
+        process.send("to nobody")   // must not crash
     }
 
     func testMissingProgram() {

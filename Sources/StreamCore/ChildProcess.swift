@@ -12,17 +12,23 @@ public final class ChildProcess {
     private let lock = NSLock()
     private var running = true
     public let pid: pid_t
+    private let input: FileHandle?
 
     /// - errorFile: where stderr goes; without it stderr is collected into `Result.errors`.
+    /// - hasInput: gives it a pipe as stdin, for `send`. It is closed when this app exits.
     /// - onLine: gets every line of stdout; without it stdout is collected into `Result.output`.
     public init(_ executable: String, _ arguments: [String], environment: [String: String] = ChildProcess.environment,
-                errorFile: String? = nil, onLine: ((String) -> Void)? = nil,
+                errorFile: String? = nil, hasInput: Bool = false, onLine: ((String) -> Void)? = nil,
                 onExit: @escaping (Result) -> Void) throws {
-        let out = Pipe(), err = Pipe()
+        let out = Pipe(), err = Pipe(), stdin = hasInput ? Pipe() : nil
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        if let stdin {
+            posix_spawn_file_actions_adddup2(&actions, stdin.fileHandleForReading.fileDescriptor, 0)
+        } else {
+            posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        }
         posix_spawn_file_actions_adddup2(&actions, out.fileHandleForWriting.fileDescriptor, 1)
         if let errorFile {
             posix_spawn_file_actions_addopen(&actions, 2, errorFile, O_WRONLY | O_CREAT | O_APPEND, 0o600)
@@ -43,6 +49,10 @@ public final class ChildProcess {
         let code = posix_spawn(&child, executable, &actions, &attributes, &argv, &envp)
         guard code == 0 else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         pid = child
+        input = stdin?.fileHandleForWriting
+        try? stdin?.fileHandleForReading.close()
+        // Writing to a program that has just exited must not kill this app.
+        if let input { _ = fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1) }
         try? out.fileHandleForWriting.close()
         try? err.fileHandleForWriting.close()
 
@@ -82,6 +92,10 @@ public final class ChildProcess {
                                 output: output, errors: errors)
             DispatchQueue.main.async { onExit(result) }
         }
+    }
+
+    public func send(_ line: String) {
+        try? input?.write(contentsOf: Data((line + "\n").utf8))
     }
 
     /// Kills the whole group at once.

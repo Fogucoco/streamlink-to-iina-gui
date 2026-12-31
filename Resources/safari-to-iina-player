@@ -29,7 +29,9 @@ Usage: safari-to-iina-player [--live] --streamlink PATH --ffmpeg PATH --iina-cli
     started  data arrives, IINA is opening
     opened   IINA is running; "pid" is its process id
     failed   nothing was played; "source" is "stream" or "iina", "error" is streamlink's message
-    ended    a live stream could not be resumed; "error" is streamlink's last message
+    ended    a live stream is offline or could not be resumed; "error" is streamlink's last message
+- After "ended" the script waits for a line on stdin: "resume" starts the stream again in the same
+  window, "stop" or the end of stdin lets IINA play what is left and finish.
     closed   the player is gone, usually because the user closed the window
 """
 import argparse
@@ -62,6 +64,7 @@ LOG_MAX_BYTES = 2 * 1024 * 1024  # start stderr over when it is a file larger th
 NOISE = re.compile(r"\]\[debug\] (Reloading playlist|Adding segment|Writing segment|Segment \d+"
                    r"|Download of segment|Queuing|Discarding)")
 
+OFFLINE = "No playable streams found"  # the site answered: nothing is live. Network errors differ.
 ERROR_LINE = re.compile(r"^error: |\[error\]")
 
 PROPS = ["time-pos", "pause", "speed", "paused-for-cache", "demuxer-cache-duration",
@@ -151,6 +154,7 @@ class Player:
         self.status_at = 0.0
         self.last_error = ""    # last error line of the current streamlink
         self.log_threads = []
+        self.waiting = False    # "ended" was sent, the app decides what happens next
 
     # --- processes ---
 
@@ -300,6 +304,9 @@ class Player:
         if not (self.args.live and self.played and state["eof-reached"]
                 and self.pipe_w is not None and self.retry_at is None):
             return
+        if self.waiting:
+            self.reload_pending = True  # nothing to play now; reload when the stream is back
+            return
         log(f"player stopped at a false end of stream: {json.dumps(state)}")
         self.log_mpv_tail()
         ran = now - self.started
@@ -325,6 +332,8 @@ class Player:
 
     def check_streamlink(self, now):
         """Return False when there is nothing more to play."""
+        if self.waiting:
+            return self.check_command(now)
         if self.retry_at is not None:
             if now >= self.retry_at:
                 self.start_streamlink()
@@ -351,15 +360,40 @@ class Player:
             self.stop_streamlink()
         ran = now - self.started
         log(f"streamlink exited with code {code} after {ran:.0f}s")
-        return self.args.live and self.schedule_retry(ran, now)
+        if not self.args.live:
+            return False
+        if code != 0:
+            self.join_logs()
+            if OFFLINE in self.last_error:
+                self.report_end()
+                return True
+        self.schedule_retry(ran, now)
+        return True
+
+    def report_end(self):
+        self.join_logs()
+        self.waiting = True
+        emit("ended", error=self.last_error)
+
+    def check_command(self, now):
+        """Follow the app's answer to "ended"."""
+        if not select.select([0], [], [], 0)[0]:
+            return True
+        command = os.read(0, 1024).decode(errors="replace").split()
+        log(f"command: {command}")
+        if "resume" not in command:
+            return False
+        self.waiting = False
+        self.failures = 0
+        self.retry_at = now
+        return True
 
     def schedule_retry(self, ran, now):
         if ran >= HEALTHY_RUN:
             self.failures = 0
         if self.failures >= len(RETRY_DELAYS):
             log("giving up: the stream has ended or is unreachable")
-            self.join_logs()
-            emit("ended", error=self.last_error)
+            self.report_end()
             return False
         delay = RETRY_DELAYS[self.failures]
         self.failures += 1

@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import StreamCore
 
 /// The state of one window, from the link to the start of playback.
@@ -139,7 +139,9 @@ final class StreamModel: ObservableObject {
                         if self?.attempt == current { self?.onStarted?() }
                     }
                 case .opened(let pid):
-                    self.handOver(to: pid, attempt: current)
+                    Handover.activate(pid: pid) { [weak self] in
+                        if self?.attempt == current { self?.onStarted?() }
+                    }
                 case .failed(let failure):
                     self.fail(failure)
                 case .ended, .finished:
@@ -150,34 +152,6 @@ final class StreamModel: ObservableObject {
         } catch let failure as Failure {
             fail(failure)
         } catch { fail(.unexpected(error.localizedDescription)) }
-    }
-
-    /// Brings IINA to the front, then closes the window. macOS lets only the active app pass its place on,
-    /// so the window has to stay until IINA has taken over.
-    private func handOver(to pid: Int32, attempt current: Int) {
-        guard NSApp.isActive, let iina = NSRunningApplication(processIdentifier: pid) else {
-            onStarted?()    // the user has moved on to another app: don't interrupt
-            return
-        }
-        if #available(macOS 14, *) {
-            NSApp.yieldActivation(to: iina)
-            iina.activate(from: .current, options: .activateAllWindows)
-        } else {
-            iina.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
-        }
-        waitForHandOver(to: iina, attempt: current, until: Date().addingTimeInterval(2))
-    }
-
-    private func waitForHandOver(to iina: NSRunningApplication, attempt current: Int, until deadline: Date) {
-        guard attempt == current else { return }
-        if iina.isActive || Date() > deadline {
-            LogStore.shared.write("IINA in front: \(iina.isActive)")
-            onStarted?()
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            self?.waitForHandOver(to: iina, attempt: current, until: deadline)
-        }
     }
 
     /// Stops everything that is still running for this window.

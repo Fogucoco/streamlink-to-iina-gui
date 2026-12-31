@@ -7,6 +7,7 @@ Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any oth
 - Remembers the quality you picked last.
 - **Play Best Now** starts the best quality without waiting for the list.
 - Reconnects live Twitch and Kick channels after a dropped connection, in the same window.
+- Says when a live stream has ended, and can wait for it to come back.
 - Plays several streams at once, each in its own window.
 - English and Russian, following the system language.
 

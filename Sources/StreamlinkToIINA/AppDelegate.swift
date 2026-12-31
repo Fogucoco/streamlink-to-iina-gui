@@ -9,6 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windows: [StreamWindowController] = []
     private var dialogs: [Dialog] = []
     private var sessions: [String: PlayerSession] = [:]
+    /// The question or the waiting window of a session whose stream has ended.
+    private var endDialogs: [String: Dialog] = [:]
+    private var waitWindows: [String: WaitWindowController] = [:]
+    private var players: [String: Int32] = [:]      // process ids of IINA
     /// The app in front before this one: the one a service request comes from.
     private var lastExternalApp = NSWorkspace.shared.frontmostApplication
     private var gotServiceRequest = false
@@ -51,11 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
         if sessions.isEmpty || isLogout { return .terminateNow }
         windows.forEach { $0.close() }
+        waitWindows.values.forEach { $0.close() }
         return sessions.isEmpty ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         windows.forEach { $0.model.cancel() }
+        waitWindows.values.forEach { $0.model.stop() }
     }
 
     // MARK: Windows
@@ -89,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showDialog(_ failure: Failure, context: String? = nil) {
-        let dialog = Dialog(failure, context: context) { [weak self] closed in
+        let dialog = Dialog(failure, context: context, offersWaiting: false) { [weak self] closed, _ in
             self?.dialogs.removeAll { $0 === closed }
             self?.updatePresence()
         }
@@ -99,14 +105,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The Dock icon exists only while a window is open. Quits when there is nothing left to do.
     private func updatePresence() {
-        let policy: NSApplication.ActivationPolicy = windows.isEmpty ? .accessory : .regular
+        let policy: NSApplication.ActivationPolicy = windows.isEmpty && waitWindows.isEmpty ? .accessory : .regular
         if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
-        guard windows.isEmpty, dialogs.isEmpty, sessions.isEmpty else { return }
+        guard isIdle else { return }
         // Later: a window that is closing may be followed by a dialog or a new session.
         DispatchQueue.main.async { [self] in
-            if windows.isEmpty, dialogs.isEmpty, sessions.isEmpty { NSApp.terminate(nil) }
+            if isIdle { NSApp.terminate(nil) }
         }
     }
+
+    private var isIdle: Bool { windows.isEmpty && waitWindows.isEmpty && dialogs.isEmpty && sessions.isEmpty }
 
     // MARK: Service
 
@@ -138,20 +146,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 LogStore.shared.write("session \(files.id): \(event)")
                 let handled = onEvent(event)
                 switch event {
-                case .started, .opened:
+                case .started:
                     break
+                case .opened(let pid):
+                    self?.players[files.id] = pid
                 case .failed(let failure):
                     if !handled { self?.showDialog(failure, context: title) }     // the window is gone
                 case .ended(let failure):
-                    self?.showDialog(failure, context: title)
+                    self?.streamEnded(files.id, link: link, title: title, failure: failure)
                 case .finished:
+                    // The player is closed, so there is nothing to wait for.
                     self?.sessions[files.id] = nil
+                    self?.players[files.id] = nil
+                    self?.endDialogs.removeValue(forKey: files.id)?.dismiss()
+                    self?.waitWindows[files.id]?.close()
                     self?.updatePresence()
                 }
             }
         }
         sessions[files.id] = session
         return session
+    }
+
+    /// Says that the stream is over and offers to wait for it. The IINA window stays as it is meanwhile.
+    private func streamEnded(_ id: String, link: StreamLink, title: String, failure: Failure) {
+        let dialog = Dialog(failure, context: title, offersWaiting: true) { [weak self] _, choseWaiting in
+            guard let self else { return }
+            self.endDialogs[id] = nil
+            guard choseWaiting, self.sessions[id] != nil else {
+                self.sessions[id]?.stop()
+                return
+            }
+            self.waitForStream(id, link: link, title: title)
+        }
+        endDialogs[id] = dialog
+        dialog.show()
+    }
+
+    private func waitForStream(_ id: String, link: StreamLink, title: String) {
+        let controller = WaitWindowController(link: link, title: title)
+        var isBack = false
+        controller.onClosed = { [weak self] in
+            self?.waitWindows[id] = nil
+            if !isBack { self?.sessions[id]?.stop() }
+            self?.updatePresence()
+        }
+        controller.model.onBack = { [weak self, weak controller] in
+            guard let self else { return }
+            isBack = true
+            self.sessions[id]?.resume()
+            Handover.activate(pid: self.players[id] ?? 0) { controller?.close() }
+        }
+        waitWindows[id] = controller
+        updatePresence()
+        controller.present()
     }
 }
 

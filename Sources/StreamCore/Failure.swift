@@ -107,9 +107,11 @@ public enum Failure: Error, Equatable {
         case .notWebLink:
             return tr("The link must start with http:// or https://.", "Ссылка должна начинаться с http:// или https://.")
         case .streamEnded:
-            return tr("The channel is no longer live.", "Канал больше не ведёт эфир.")
+            return tr("The channel is no longer live. If the streamer has a technical problem, you can wait until the stream is back.",
+                      "Канал больше не ведёт эфир. Если у стримера сбой, можно подождать, пока стрим вернётся.")
         case .connectionLost:
-            return tr("All attempts to reconnect to the stream failed.", "Все попытки переподключиться к стриму не удались.")
+            return tr("All attempts to reconnect to the stream failed. You can wait until it is available again.",
+                      "Все попытки переподключиться к стриму не удались. Можно подождать, пока он снова станет доступен.")
         case .unexpected(let text): return text
         }
     }

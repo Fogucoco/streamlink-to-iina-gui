@@ -27,7 +27,7 @@ sys.argv = sys.argv[1:]
 module.main()
 """
 
-# Each run takes the next step of the plan: "data SECONDS", "offline" or "silent".
+# Each run takes the next step of the plan: "data SECONDS", "offline", "network" or "silent".
 STREAMLINK = """
 import os, sys, time
 d = os.environ["FAKE_DIR"]
@@ -37,6 +37,9 @@ plan = open(d + "/plan").read().split(",")
 step = plan[min(run, len(plan) - 1)].split()
 if step[0] == "offline":
     print("error: No playable streams found on this URL: x", file=sys.stderr)
+    sys.exit(1)
+if step[0] == "network":
+    print("error: Unable to open URL: x", file=sys.stderr)
     sys.exit(1)
 if step[0] == "silent":
     time.sleep(60)
@@ -99,7 +102,7 @@ class Session:
              f"--streamlink={self.path('streamlink')}", f"--ffmpeg={self.path('ffmpeg')}",
              f"--iina-cli={self.path('iina-cli')}", f"--mpv-log={self.path('mpv.log')}",
              f"--chat-url={chat_url}", "--title=-A title", "--geometry=x70%", "https://www.twitch.tv/a?x=1,2", "720p60"],
-            stdout=subprocess.PIPE, stderr=self.log, text=True,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True,
             env={**os.environ, "FAKE_DIR": self.dir, "TMPDIR": self.dir})
 
     def path(self, name):
@@ -119,6 +122,10 @@ class Session:
     def log_text(self):
         with open(self.path("log")) as f:
             return f.read()
+
+    def send(self, command):
+        self.process.stdin.write(command + "\n")
+        self.process.stdin.flush()
 
     def exists(self, name):
         return os.path.exists(self.path(name))
@@ -173,7 +180,7 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(len(s.runs("streamlink")), 1)
 
     def test_live_stream_reconnects_in_the_same_window(self):
-        s = self.session("data 1,offline,data 30", live=True)
+        s = self.session("data 1,network,data 30", live=True)
         s.wait_for(lambda: len(s.runs("streamlink")) == 3, "third connection")
         time.sleep(0.5)
         self.assertFalse(s.exists("iina.eof"))
@@ -181,14 +188,53 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(self.names(s.finish()), ["started", "opened", "closed"])
         self.assert_nothing_left(s)
 
-    def test_live_stream_that_is_over_sends_ended(self):
+    def wait_for_event(self, s, event, count=1):
+        s.wait_for(lambda: s.log_text().count("event: " + event) == count, f"{event} x{count}")
+
+    def test_offline_answer_ends_a_live_stream_at_once(self):
         s = self.session("data 1,offline", live=True)
+        self.wait_for_event(s, "ended")
+        self.assertEqual(len(s.runs("streamlink")), 2)
+        time.sleep(0.5)     # no more requests, and the player still waits
+        self.assertEqual(len(s.runs("streamlink")), 2)
+        self.assertFalse(s.exists("iina.eof"))
+        s.send("stop")
         s.wait_for(lambda: s.exists("iina.eof"), "end of the pipe")
         s.write("close", "")
         events = s.finish()
         self.assertEqual(self.names(events), ["started", "opened", "ended", "closed"])
         self.assertIn("No playable streams found", events[2]["error"])
+
+    def test_network_errors_use_all_attempts(self):
+        s = self.session("data 1,network", live=True)
+        self.wait_for_event(s, "ended")
         self.assertEqual(len(s.runs("streamlink")), 4)
+        s.write("close", "")
+        events = s.finish()
+        self.assertEqual(self.names(events), ["started", "opened", "ended", "closed"])
+        self.assertIn("Unable to open URL", events[2]["error"])
+
+    def test_resume_continues_in_the_same_window(self):
+        s = self.session("data 1,offline,offline,data 30", live=True)
+        self.wait_for_event(s, "ended")
+        s.send("resume")    # too early: still offline
+        self.wait_for_event(s, "ended", 2)
+        s.send("resume")
+        s.wait_for(lambda: len(s.runs("ffmpeg")) == 4, "new connection")
+        time.sleep(0.5)
+        self.assertFalse(s.exists("iina.eof"))
+        self.assertIsNone(s.process.poll())
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish()), ["started", "opened", "ended", "ended", "closed"])
+        self.assert_nothing_left(s)
+
+    def test_without_the_app_a_finished_stream_stops(self):
+        s = self.session("data 1,offline", live=True)
+        s.process.stdin.close()
+        s.process.stdin = None
+        s.wait_for(lambda: s.exists("iina.eof"), "end of the pipe")
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish()), ["started", "opened", "ended", "closed"])
 
     def test_recording_ends_quietly(self):
         s = self.session("data 1")
@@ -251,4 +297,8 @@ class PlayerTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--shard"]:    # "--shard 0/3": every third test, starting with the first
+        index, count = map(int, sys.argv[2].split("/"))
+        names = unittest.defaultTestLoader.getTestCaseNames(PlayerTests)[index::count]
+        sys.argv[1:] = [f"PlayerTests.{name}" for name in names]
     unittest.main()
