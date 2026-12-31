@@ -251,6 +251,21 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(phases[-2:], ["retry", "connecting"])
         self.assertNotIn("ended", names)
 
+    def test_stop_ends_the_attempts(self):
+        # Once during a pause, once while connected without data.
+        paused = self.session("data 1,network", live=True, env={"TEST_TROUBLE": "0.5", "TEST_DELAYS": "[20, 20]"})
+        silent = self.session("data 1 hang", live=True, env={"TEST_TROUBLE": "0.5"})
+        for s in (paused, silent):
+            self.wait_for_event(s, "trouble")
+            s.send("stop")
+        for s in (paused, silent):
+            s.wait_for(lambda s=s: s.exists("iina.eof"), "end of the pipe")
+            self.assertIsNone(s.process.poll())     # the window is still open
+            self.assertEqual(len(s.runs("streamlink")), 1)
+            self.assert_nothing_left(s)
+            s.write("close", "")
+            self.assertEqual(self.names(s.finish()), ["started", "opened", "trouble", "closed"])
+
     def test_silence_is_trouble_but_an_ad_break_is_not(self):
         silent = self.session("data 1 hang", live=True, env={"TEST_TROUBLE": "0.5"})
         ad = self.session("ad 1 hang", live=True, env={"TEST_TROUBLE": "0.5"})

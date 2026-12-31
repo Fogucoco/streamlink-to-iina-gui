@@ -10,6 +10,7 @@ final class TroubleModel: ObservableObject {
     @Published private(set) var canTryNow = false
     let title: String
     var onTryNow: (() -> Void)?
+    var onGiveUp: (() -> Void)?
 
     private var retryAt = Date()
     private var manualFrom = Date()
@@ -63,6 +64,12 @@ struct TroubleView: View {
             TryNowButton(isEnabled: model.canTryNow, action: model.tryNow)
             Spacer()
             Button(tr("Hide", "Скрыть"), action: close).keyboardShortcut(.cancelAction)
+                .help(tr("The app keeps trying in the background", "Приложение продолжит попытки в фоне"))
+            Button(tr("Stop Trying", "Прекратить")) {
+                model.onGiveUp?()
+                close()
+            }
+            .help(tr("Don’t reconnect any more", "Больше не переподключаться"))
         }
     }
 

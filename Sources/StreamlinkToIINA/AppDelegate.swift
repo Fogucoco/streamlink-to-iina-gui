@@ -185,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if troubleWindows[id] == nil {
             let controller = TroubleWindowController(title: title)
             controller.model.onTryNow = { [weak self] in self?.sessions[id]?.retryNow() }
+            controller.model.onGiveUp = { [weak self] in self?.sessions[id]?.stop() }
             controller.onClosed = { [weak self] in
                 guard let self, self.troubleWindows[id] != nil else { return }
                 self.troubleWindows.updateValue(nil, forKey: id)

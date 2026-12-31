@@ -58,7 +58,7 @@ public final class PlayerSession {
     /// Starts the next attempt to reconnect at once. Only during `.trouble`; the script keeps a short pause.
     public func retryNow() { process?.send("retry") }
 
-    /// Lets IINA play what is left. Only after `.ended`.
+    /// Lets IINA play what is left, without further attempts. Only after `.ended` or during `.trouble`.
     public func stop() { process?.send("stop") }
 
     private func handle(_ line: String) {

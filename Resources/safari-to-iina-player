@@ -34,7 +34,8 @@ Usage: safari-to-iina-player [--live] --streamlink PATH --ffmpeg PATH --iina-cli
     trouble  the picture of a live stream has stood still for a while. "phase" is "no_data", "retry"
              (next attempt in "seconds") or "connecting"; the last two have "attempt" and "total"
     moving   the picture moves again after "trouble"
-- During "trouble" the line "retry" on stdin starts the next attempt at once.
+- During "trouble" the script obeys two lines on stdin: "retry" starts the next attempt at once,
+  "stop" ends the attempts and leaves the IINA window as it is.
 - After "ended" the script waits for a line on stdin: "resume" starts the stream again in the same
   window, "stop" or the end of stdin lets IINA play what is left and finish.
     closed   the player is gone, usually because the user closed the window
@@ -356,10 +357,15 @@ class Player:
         """Return False when there is nothing more to play."""
         if self.waiting:
             return self.end_pending or self.check_command(now)
+        command = self.read_command() if self.trouble else None
+        if command == "stop" and not self.app_gone:
+            log("the user has stopped the attempts")
+            self.trouble = None
+            self.stop_streamlink()
+            return False
         if self.retry_at is not None:
-            if (self.trouble and now < self.retry_at and now - self.failed_at >= MANUAL_PAUSE
-                    and self.read_command() == "retry"):
-                self.retry_at = now
+            if command == "retry" and now - self.failed_at >= MANUAL_PAUSE:
+                self.retry_at = min(self.retry_at, now)
             if now >= self.retry_at:
                 self.start_streamlink()
                 if self.reload_pending:
