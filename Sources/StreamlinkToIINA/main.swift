@@ -3,6 +3,7 @@ import AppKit
 // Options for building and checking:
 //   --render-iconset <folder>   write the app icon
 //   --render-ui <folder>        write pictures of the window in every state
+//   --link <url>                start with this link
 let arguments = CommandLine.arguments
 
 MainActor.assumeIsolated {

@@ -12,7 +12,10 @@ public struct ToolFinder {
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
     ]
 
-    public init() {}
+    public init() {
+        // Set by scripts/simulate.sh, which brings its own streamlink.
+        if let folder = ProcessInfo.processInfo.environment["STREAMLINK_TO_IINA_BIN"] { binDirs = [folder] }
+    }
 
     private func executable(_ path: String) -> String? {
         FileManager.default.isExecutableFile(atPath: path) ? path : nil

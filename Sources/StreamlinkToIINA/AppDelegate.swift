@@ -38,7 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A launch by the Services menu is followed by the request. If none comes, show the field.
         DispatchQueue.main.asyncAfter(deadline: .now() + (isDefault ? 0.3 : 3)) { [weak self] in
             guard let self, !self.gotServiceRequest, self.windows.isEmpty else { return }
-            self.openByHand()
+            let arguments = CommandLine.arguments
+            if arguments.count == 3, arguments[1] == "--link" {
+                self.openWindow(typed: true).model.submit(arguments[2])
+            } else {
+                self.openByHand()
+            }
         }
     }
 

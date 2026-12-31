@@ -70,6 +70,12 @@ final class StreamModel: ObservableObject {
         } catch { fail(.unexpected(error.localizedDescription)) }
     }
 
+    /// Fills in the link and goes on, as if the user had typed it.
+    func submit(_ link: String) {
+        text = link
+        submit()
+    }
+
     func submit() {
         guard phase == .input, !text.isEmpty else { return }
         guard let link = StreamLink(text) else { return fail(.notWebLink) }

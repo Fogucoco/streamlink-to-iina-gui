@@ -15,6 +15,7 @@ The repository is private and will become public later. Never commit secrets, pe
 ./build.sh --install     # also into ~/Applications, refreshes the Services menu
 ./scripts/test.sh        # Swift and Python tests in parallel
 ./scripts/package.sh     # release zip in dist/
+./scripts/simulate.sh    # the real app and IINA with a fake stream that ends and comes back
 swift test --scratch-path build/test --filter QualityTests
 python3 -I Tests/player/test_player.py PlayerTests.test_recording_ends_quietly
 "build/Streamlink to IINA.app/Contents/MacOS/StreamlinkToIINA" --render-ui <folder>   # pictures of every window state
