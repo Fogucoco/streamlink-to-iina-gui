@@ -6,7 +6,7 @@ Native macOS app (Swift, SwiftUI + AppKit) that plays the front browser tab in I
 
 Push once per prompt of the user: do all the work for the prompt, then commit and push everything before ending the turn, without waiting for a separate command. If nothing changed, there is nothing to push. If the push fails, say so. Small commits, one per finished step, messages in English.
 
-The repository is private and will become public later. Never commit secrets, personal data or paths from the home folder. Commit with the GitHub noreply address (set in the local git config). Don't make the repository public and don't publish a release until the user says so.
+The repository is public. Never commit secrets, personal data or paths from the home folder. Commit with the GitHub noreply address (set in the local git config). Don't publish a release until the user says so.
 
 ## Commands
 
