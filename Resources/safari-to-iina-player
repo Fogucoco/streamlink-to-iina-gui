@@ -34,8 +34,10 @@ Usage: safari-to-iina-player [--live] --streamlink PATH --ffmpeg PATH --iina-cli
     trouble  the picture of a live stream has stood still for a while. "phase" is "no_data", "retry"
              (next attempt in "seconds") or "connecting"; the last two have "attempt" and "total"
     moving   the picture moves again after "trouble"
-- During "trouble" the script obeys two lines on stdin: "retry" starts the next attempt at once,
-  "stop" ends the attempts and leaves the IINA window as it is.
+- During "trouble" the script obeys two lines on stdin: "retry" starts the next attempt at once
+  (after a short pause since the last one), "stop" ends the attempts and leaves the IINA window as it
+  is. "stop" also works until "ended" is sent, which is then left out. A command that comes after
+  "moving" is dropped.
 - After "ended" the script waits for a line on stdin: "resume" starts the stream again in the same
   window, "stop" or the end of stdin lets IINA play what is left and finish.
     closed   the player is gone, usually because the user closed the window
@@ -355,8 +357,14 @@ class Player:
 
     def check_streamlink(self, now):
         """Return False when there is nothing more to play."""
+        if self.end_pending:
+            if self.read_command() == "stop" and not self.app_gone:
+                log("the user has stopped the attempts")
+                self.end_pending = False
+                return False
+            return True
         if self.waiting:
-            return self.end_pending or self.check_command(now)
+            return self.check_command(now)
         command = self.read_command() if self.trouble else None
         if command == "stop" and not self.app_gone:
             log("the user has stopped the attempts")
@@ -364,8 +372,8 @@ class Player:
             self.stop_streamlink()
             return False
         if self.retry_at is not None:
-            if command == "retry" and now - self.failed_at >= MANUAL_PAUSE:
-                self.retry_at = min(self.retry_at, now)
+            if command == "retry":
+                self.retry_at = min(self.retry_at, max(now, self.failed_at + MANUAL_PAUSE))
             if now >= self.retry_at:
                 self.start_streamlink()
                 if self.reload_pending:
@@ -403,6 +411,8 @@ class Player:
 
     def report_end(self):
         self.join_logs()
+        if not self.trouble:
+            self.read_command()  # a late answer to an earlier trouble
         self.waiting = self.end_pending = True
         self.trouble = None
         self.reconnecting = False
@@ -458,6 +468,8 @@ class Player:
         else:
             trouble = {"phase": "no_data"}
         if trouble != self.trouble:
+            if not self.trouble:
+                self.read_command()  # a late answer to an earlier trouble
             self.trouble = trouble
             details = dict(trouble)
             if "attempt" in details:
@@ -519,10 +531,10 @@ class Player:
             elif not self.mpv_seen and not warned and now - begin > IPC_TIMEOUT:
                 warned = True
                 log("no IPC connection to the player; can't see its state")
-            self.check_end(state)
             if self.pipe_w is not None and not self.check_streamlink(now):
                 os.close(self.pipe_w)  # IINA plays what is buffered, then reaches the end
                 self.pipe_w = None
+            self.check_end(state)  # after the commands: "stop" makes "ended" unnecessary
             if state:
                 self.check_trouble(now)
 

@@ -24,7 +24,7 @@ loader.exec_module(module)
 module.POLL = 0.1
 module.RETRY_DELAYS = json.loads(os.environ.get("TEST_DELAYS", "[0.1, 0.1, 0.1]"))
 module.TROUBLE_AFTER = float(os.environ.get("TEST_TROUBLE", 10))
-module.MANUAL_PAUSE = 0.3
+module.MANUAL_PAUSE = float(os.environ.get("TEST_PAUSE", 0.3))
 sys.argv = sys.argv[1:]
 module.main()
 """
@@ -265,6 +265,49 @@ class PlayerTests(unittest.TestCase):
             self.assert_nothing_left(s)
             s.write("close", "")
             self.assertEqual(self.names(s.finish()), ["started", "opened", "trouble", "closed"])
+
+    def test_late_stop_does_not_affect_the_next_trouble(self):
+        s = self.session("data 1,data 2,data 30", live=True,
+                         env={"TEST_TROUBLE": "0.5", "TEST_DELAYS": "[1.5, 1.5, 1.5]"})
+        self.wait_for_event(s, "moving")
+        s.send("stop")      # clicked just as the picture came back
+        self.wait_for_event(s, "moving", 2)
+        self.assertFalse(s.exists("iina.eof"))
+        s.write("close", "")
+        self.assertNotIn("ended", self.names(s.finish()))
+
+    def test_late_stop_does_not_answer_the_end(self):
+        s = self.session("data 1,data 2,offline", live=True,
+                         env={"TEST_TROUBLE": "0.5", "TEST_DELAYS": "[1.5, 0.1]"})
+        self.wait_for_event(s, "moving")
+        s.send("stop")
+        self.wait_for_event(s, "ended")
+        time.sleep(0.6)
+        self.assertFalse(s.exists("iina.eof"))      # still waits for the app's answer
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish())[-2:], ["ended", "closed"])
+
+    def test_stop_before_the_end_is_reported(self):
+        s = self.session("data 1,offline", live=True, files=["buffered"])
+        s.wait_for(lambda: "waiting until the player has shown" in s.log_text(), "end of the stream")
+        s.send("stop")
+        s.wait_for(lambda: s.exists("iina.eof"), "end of the pipe")
+        os.remove(s.path("buffered"))
+        time.sleep(0.6)
+        self.assertIsNone(s.process.poll())     # the window is still open
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish()), ["started", "opened", "closed"])
+
+    def test_early_retry_starts_after_the_pause(self):
+        s = self.session("data 1,data 30", live=True,
+                         env={"TEST_TROUBLE": "0.5", "TEST_DELAYS": "[60]", "TEST_PAUSE": "3"})
+        self.wait_for_event(s, "trouble")
+        s.send("retry")
+        time.sleep(0.6)
+        self.assertEqual(len(s.runs("streamlink")), 1)      # the pause is kept
+        self.wait_for_event(s, "moving")
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish())[-2:], ["moving", "closed"])
 
     def test_silence_is_trouble_but_an_ad_break_is_not(self):
         silent = self.session("data 1 hang", live=True, env={"TEST_TROUBLE": "0.5"})
