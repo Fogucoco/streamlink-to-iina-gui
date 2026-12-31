@@ -27,6 +27,7 @@ Usage: safari-to-iina-player [--live] --streamlink PATH --ffmpeg PATH --iina-cli
 - IINA opens when the first data arrives, so a stream that can't start leaves no empty window.
 - The app reads events from stdout, one JSON object per line:
     started  data arrives, IINA is opening
+    opened   IINA is running; "pid" is its process id
     failed   nothing was played; "source" is "stream" or "iina", "error" is streamlink's message
     ended    a live stream could not be resumed; "error" is streamlink's last message
     closed   the player is gone, usually because the user closed the window
@@ -47,6 +48,7 @@ import threading
 import time
 
 POLL = 2                # seconds between player checks
+CONNECT_POLL = 0.2      # the same until IINA answers for the first time
 STALL_LOG = 10          # log a stall after this many seconds without progress
 STALL_RESTART = 45      # restart streamlink after this long with an empty buffer (--live)
 STATUS_EVERY = 300      # seconds between routine status lines
@@ -158,6 +160,7 @@ class Player:
              f"--mpv-force-media-title={self.args.title}",
              f"--mpv-input-ipc-server={self.ipc_path}",
              f"--mpv-log-file={self.mpv_log}",
+             *([f"--mpv-geometry={self.args.geometry}"] if self.args.geometry else []),
              f"--mpv-script-opts=iina-stream-chat-url={self.args.chat_url}"],
             # Its output must not mix with the events. In a session of its own, IINA survives when
             # the app kills what is left of this process group.
@@ -243,6 +246,8 @@ class Player:
                     self.mpv.command("set_property", "save-position-on-quit", False)
                     self.mpv.command("set_property", "resume-playback", False)
                     self.mpv.command("set_property", "watch-later-options", "")
+                    # mpv runs inside IINA, so this is IINA's process.
+                    emit("opened", pid=self.mpv.command("get_property", "pid").get("data"))
             state = self.mpv.state()
             self.mpv_misses = 0
         except (OSError, ValueError) as err:
@@ -375,7 +380,7 @@ class Player:
         warned = False
         while True:
             try:
-                self.iina.wait(POLL)
+                self.iina.wait(POLL if self.mpv_seen else CONNECT_POLL)
                 log(f"IINA quit (code {self.iina.returncode})")
                 if self.iina.returncode != 0 and not self.mpv_seen:
                     emit("failed", source="iina", error="")
@@ -426,6 +431,7 @@ def main():
     parser.add_argument("--ffmpeg", default=shutil.which("ffmpeg", path="/opt/homebrew/bin:/usr/local/bin"))
     parser.add_argument("--mpv-log", required=True)
     parser.add_argument("--chat-url", required=True)
+    parser.add_argument("--geometry", help="initial window size, in mpv's format")
     parser.add_argument("url")
     parser.add_argument("quality")
     args = parser.parse_args(argv)

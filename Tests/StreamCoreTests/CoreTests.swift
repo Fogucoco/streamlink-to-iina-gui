@@ -162,6 +162,23 @@ final class FinderTests: FolderTestCase {
     }
 }
 
+final class IINASettingsTests: XCTestCase {
+    func testOwnWindowSizeWins() throws {
+        let name = "s2i-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertEqual(IINASettings.windowGeometry(defaults: defaults), "x70%")
+        defaults.set("", forKey: "initialWindowSizePosition")
+        defaults.set(2, forKey: "resizeWindowOption")
+        XCTAssertEqual(IINASettings.windowGeometry(defaults: defaults), "x70%")
+        defaults.set(4, forKey: "resizeWindowOption")
+        XCTAssertNil(IINASettings.windowGeometry(defaults: defaults))
+        defaults.set(2, forKey: "resizeWindowOption")
+        defaults.set("50%", forKey: "initialWindowSizePosition")
+        XCTAssertNil(IINASettings.windowGeometry(defaults: defaults))
+    }
+}
+
 final class LogTests: FolderTestCase {
     func testAppLogIsLimited() {
         let logs = LogStore(folder: folder, maxBytes: 1000)
@@ -251,6 +268,8 @@ final class ProcessTests: FolderTestCase {
                        [.failed(.offline), .finished])
         XCTAssertEqual(try run(#"echo '{"event":"started"}'; echo '{"event":"ended","error":""}'; echo '{"event":"closed"}'"#),
                        [.started, .ended(.connectionLost), .finished])
+        XCTAssertEqual(try run(#"echo '{"event":"started"}'; echo '{"event":"opened","pid":42}'"#),
+                       [.started, .opened(pid: 42), .finished])
         let crashed = try run("exit 4")
         XCTAssertEqual(crashed.count, 2)
         guard case .failed(.unexpected) = crashed.first else { return XCTFail("\(crashed)") }

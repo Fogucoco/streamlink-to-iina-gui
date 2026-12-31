@@ -32,7 +32,7 @@ Builds and the Python tests fail in Claude Code's sandbox (compiler temp files, 
 ## Decisions
 
 - **Player script stays in Python.** It came from the user's Quick Action, and its workarounds for reconnects, fragmented MP4 and false ends of stream are proven in real use. Change only what a task needs.
-- **Script events.** The script reports `started`, `failed`, `ended` and `closed` as JSON lines on stdout; its docstring describes them. IINA's own output goes to the log so that it can't mix with them.
+- **Script events.** The script reports `started`, `opened`, `failed`, `ended` and `closed` as JSON lines on stdout; its docstring describes them. IINA's own output goes to the log so that it can't mix with them.
 - **IINA opens on the first data**, so an offline channel leaves no empty window. A failure before that is not retried, even with `--live`.
 - **Errors are dialogs, never notifications** (the user's choice). A sheet if the window stays open (typed link, or no link in the tab), otherwise a separate non-modal dialog. Never `runModal`: it would block other windows and Services requests.
 - **Remembered quality** changes only when the user picks something other than the preselected quality. Otherwise one stream with low qualities would lower the choice for good.
@@ -40,6 +40,8 @@ Builds and the Python tests fail in Claude Code's sandbox (compiler temp files, 
 - **Python** comes from the first line of the streamlink script, then from known folders. Never `/usr/bin/python3`: without the Command Line Tools it opens an install dialog.
 - **Processes** run in their own group (`ChildProcess`). When the leader exits, the rest of the group is killed. IINA gets its own session, so this never touches it.
 - **Tab address** is read by `osascript` in the background: `NSAppleScript` would block the main thread while macOS shows its permission dialog.
+- **IINA in front**: since macOS 14 only the active app can pass its place on, and IINA is started by a background script. So the window stays until IINA's process is known (`opened`, mpv's `pid`), hands over activation, and only then closes.
+- **IINA window size**: `--mpv-geometry=x70%`, because 1080p is small on Retina displays. Left out if the user has set a size in IINA.
 - **Presence**: `LSUIElement`; the Dock icon exists only while a window is open. The app quits when no window, dialog or session is left. Command-Q during playback only closes the windows.
 - **Languages**: texts are pairs in code, `tr("English", "Русский")`. Only the browser permission text lives in `Resources/*.lproj`.
 - **Bundle ID** `app.streamlink-to-iina`: changing it resets the user's permissions and settings.

@@ -5,6 +5,8 @@ public final class PlayerSession {
     public enum Event: Equatable {
         /// Data arrives and IINA is opening.
         case started
+        /// IINA is running.
+        case opened(pid: Int32)
         /// Nothing was played.
         case failed(Failure)
         /// A live stream is over or could not be resumed.
@@ -26,6 +28,7 @@ public final class PlayerSession {
         var arguments = ["-I", script,
                          "--streamlink=\(tools.streamlink)", "--ffmpeg=\(tools.ffmpeg)", "--iina-cli=\(tools.iinaCLI)",
                          "--mpv-log=\(files.mpv)", "--chat-url=\(link.chatURL)", "--title=\(title)"]
+        if let geometry = IINASettings.windowGeometry() { arguments.append("--geometry=\(geometry)") }
         if link.isLive { arguments.append("--live") }
         arguments += [link.playbackURL, quality]
         process = try ChildProcess(tools.python, arguments, errorFile: files.player,
@@ -48,6 +51,8 @@ public final class PlayerSession {
         case "started":
             reported = true
             onEvent(.started)
+        case "opened":
+            onEvent(.opened(pid: (message["pid"] as? NSNumber)?.int32Value ?? 0))
         case "failed":
             reported = true
             onEvent(.failed(message["source"] as? String == "iina" ? .iinaDidNotStart : Failure(streamlinkError: error)))

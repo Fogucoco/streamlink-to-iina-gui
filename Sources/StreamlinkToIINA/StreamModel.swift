@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import StreamCore
 
 /// The state of one window, from the link to the start of playback.
@@ -30,8 +30,8 @@ final class StreamModel: ObservableObject {
     private(set) var isTyped: Bool
     var onFailure: ((Failure) -> Void)?
     var onStarted: (() -> Void)?
-    /// Starts a session and keeps it after the window is gone.
-    var play: ((StreamLink, _ quality: String, _ title: String, _ onEvent: @escaping (PlayerSession.Event) -> Void) throws -> PlayerSession)?
+    /// Starts a session and keeps it after the window is gone. `onEvent` tells whether the window dealt with the event.
+    var play: ((StreamLink, _ quality: String, _ title: String, _ onEvent: @escaping (PlayerSession.Event) -> Bool) throws -> PlayerSession)?
 
     private(set) var link: StreamLink?
     private var preselected: String?
@@ -130,20 +130,54 @@ final class StreamModel: ObservableObject {
         phase = .starting
         do {
             session = try play(link, quality, title) { [weak self] event in
-                guard let self, self.attempt == current else { return }
+                guard let self, self.attempt == current else { return false }
                 switch event {
                 case .started:
                     self.session = nil      // from here on the window must not stop it
-                    self.onStarted?()
+                    // Normally .opened follows at once. Don't wait for it forever.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+                        if self?.attempt == current { self?.onStarted?() }
+                    }
+                case .opened(let pid):
+                    self.handOver(to: pid, attempt: current)
                 case .failed(let failure):
                     self.fail(failure)
                 case .ended, .finished:
-                    break
+                    return false
                 }
+                return true
             }
         } catch let failure as Failure {
             fail(failure)
         } catch { fail(.unexpected(error.localizedDescription)) }
+    }
+
+    /// Brings IINA to the front, then closes the window. macOS lets only the active app pass its place on,
+    /// so the window has to stay until IINA has taken over.
+    private func handOver(to pid: Int32, attempt current: Int) {
+        guard NSApp.isActive, let iina = NSRunningApplication(processIdentifier: pid) else {
+            onStarted?()    // the user has moved on to another app: don't interrupt
+            return
+        }
+        if #available(macOS 14, *) {
+            NSApp.yieldActivation(to: iina)
+            iina.activate(from: .current, options: .activateAllWindows)
+        } else {
+            iina.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        }
+        waitForHandOver(to: iina, attempt: current, until: Date().addingTimeInterval(2))
+    }
+
+    private func waitForHandOver(to iina: NSRunningApplication, attempt current: Int, until deadline: Date) {
+        guard attempt == current else { return }
+        if iina.isActive || Date() > deadline {
+            LogStore.shared.write("IINA in front: \(iina.isActive)")
+            onStarted?()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.waitForHandOver(to: iina, attempt: current, until: deadline)
+        }
     }
 
     /// Stops everything that is still running for this window.

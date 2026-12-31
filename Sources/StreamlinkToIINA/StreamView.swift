@@ -56,6 +56,12 @@ struct StreamView: View {
         List(model.qualities, id: \.name, selection: $model.selection) { quality in
             Text(quality.label)
         }
+        // The primary action is a double-click.
+        .contextMenu(forSelectionType: String.self) { _ in } primaryAction: { names in
+            guard let name = names.first else { return }
+            model.selection = name
+            model.playSelection()
+        }
         .listStyle(.bordered(alternatesRowBackgrounds: false))
         .frame(height: 180)
         .accessibilityLabel(tr("Quality", "Качество"))
@@ -102,7 +108,7 @@ private struct ChatTip: View {
                     .foregroundStyle(.secondary)
                 HStack {
                     Button(tr("Download", "Скачать")) { NSWorkspace.shared.open(ChatPlugin.download) }
-                    Link(tr("About the plugin", "О плагине"), destination: ChatPlugin.page)
+                    Button(tr("Open on GitHub", "Открыть на GitHub")) { NSWorkspace.shared.open(ChatPlugin.page) }
                 }
             }
             .font(.callout)

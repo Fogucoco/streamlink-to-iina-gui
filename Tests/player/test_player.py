@@ -56,11 +56,11 @@ while data := os.read(0, 65536):
 IINA = """
 import json, os, socket, sys, threading, time
 d = os.environ["FAKE_DIR"]
-json.dump({"args": sys.argv[1:], "sid": os.getsid(0)}, open(d + "/iina.json", "w"))
+json.dump({"args": sys.argv[1:], "sid": os.getsid(0), "pid": os.getpid()}, open(d + "/iina.json", "w"))
 print("noise on stdout", flush=True)
 if os.path.exists(d + "/iina-broken"): sys.exit(1)
 state = {"time-pos": None, "pause": False, "speed": 1, "paused-for-cache": False,
-         "demuxer-cache-duration": 5, "eof-reached": os.path.exists(d + "/false-eof"), "idle-active": False}
+         "demuxer-cache-duration": 5, "pid": os.getpid(), "eof-reached": os.path.exists(d + "/false-eof"), "idle-active": False}
 def read():
     while data := os.read(0, 65536):
         state["time-pos"] = (state["time-pos"] or 0) + len(data)
@@ -98,7 +98,7 @@ class Session:
             [sys.executable, "-I", "-c", WRAPPER, SCRIPT, *(["--live"] if live else []),
              f"--streamlink={self.path('streamlink')}", f"--ffmpeg={self.path('ffmpeg')}",
              f"--iina-cli={self.path('iina-cli')}", f"--mpv-log={self.path('mpv.log')}",
-             f"--chat-url={chat_url}", "--title=-A title", "https://www.twitch.tv/a?x=1,2", "720p60"],
+             f"--chat-url={chat_url}", "--title=-A title", "--geometry=x70%", "https://www.twitch.tv/a?x=1,2", "720p60"],
             stdout=subprocess.PIPE, stderr=self.log, text=True,
             env={**os.environ, "FAKE_DIR": self.dir, "TMPDIR": self.dir})
 
@@ -178,7 +178,7 @@ class PlayerTests(unittest.TestCase):
         time.sleep(0.5)
         self.assertFalse(s.exists("iina.eof"))
         s.write("close", "")
-        self.assertEqual(self.names(s.finish()), ["started", "closed"])
+        self.assertEqual(self.names(s.finish()), ["started", "opened", "closed"])
         self.assert_nothing_left(s)
 
     def test_live_stream_that_is_over_sends_ended(self):
@@ -186,43 +186,45 @@ class PlayerTests(unittest.TestCase):
         s.wait_for(lambda: s.exists("iina.eof"), "end of the pipe")
         s.write("close", "")
         events = s.finish()
-        self.assertEqual(self.names(events), ["started", "ended", "closed"])
-        self.assertIn("No playable streams found", events[1]["error"])
+        self.assertEqual(self.names(events), ["started", "opened", "ended", "closed"])
+        self.assertIn("No playable streams found", events[2]["error"])
         self.assertEqual(len(s.runs("streamlink")), 4)
 
     def test_recording_ends_quietly(self):
         s = self.session("data 1")
         s.wait_for(lambda: s.exists("iina.eof"), "end of the pipe")
         s.write("close", "")
-        self.assertEqual(self.names(s.finish()), ["started", "closed"])
+        self.assertEqual(self.names(s.finish()), ["started", "opened", "closed"])
         self.assertEqual(len(s.runs("streamlink")), 1)
 
     def test_false_end_of_stream_reloads(self):
         s = self.session("data 30", live=True, files=["false-eof"])
         s.wait_for(lambda: s.exists("reloaded"), "reload")
         s.write("close", "")
-        self.assertEqual(self.names(s.finish()), ["started", "closed"])
+        self.assertEqual(self.names(s.finish()), ["started", "opened", "closed"])
         self.assert_nothing_left(s)
 
     def test_two_sessions_are_independent(self):
         a, b = self.session("data 30", live=True), self.session("data 30", live=True)
         for s in (a, b):
-            s.wait_for(lambda s=s: s.exists("iina.json"), "IINA")
+            s.wait_for(lambda s=s: "event: opened" in s.log_text(), "IINA")
         a.write("close", "")
-        self.assertEqual(self.names(a.finish()), ["started", "closed"])
+        self.assertEqual(self.names(a.finish()), ["started", "opened", "closed"])
         self.assert_nothing_left(a)
         self.assertIsNone(b.process.poll())
         self.assertTrue(alive(b.runs("streamlink")[0]))
         b.write("close", "")
-        self.assertEqual(self.names(b.finish()), ["started", "closed"])
+        self.assertEqual(self.names(b.finish()), ["started", "opened", "closed"])
         self.assert_nothing_left(b)
 
     def test_iina_arguments(self):
         s = self.session("data 30", chat_url="https://www.twitch.tv/clean")
-        s.wait_for(lambda: s.exists("iina.json"), "IINA")
+        s.wait_for(lambda: "event: opened" in s.log_text(), "IINA")
         s.write("close", "")
-        s.finish()
+        events = s.finish()
         info = s.iina()
+        self.assertEqual(events[1], {"event": "opened", "pid": info["pid"]})
+        self.assertIn("--mpv-geometry=x70%", info["args"])
         self.assertIn("--mpv-script-opts=iina-stream-chat-url=https://www.twitch.tv/clean", info["args"])
         self.assertIn("--mpv-force-media-title=-A title", info["args"])
         self.assertIn(f"--mpv-log-file={s.path('mpv.log')}", info["args"])

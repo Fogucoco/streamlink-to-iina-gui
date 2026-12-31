@@ -86,3 +86,14 @@ public enum ChatPlugin {
         }
     }
 }
+
+/// What the user has set up in IINA.
+public enum IINASettings {
+    /// IINA shows a video in physical pixels, so 1080p is small on a Retina display. Asks for a window as
+    /// high as 70% of the screen, unless the user has chosen a size in IINA.
+    public static func windowGeometry(defaults: UserDefaults? = UserDefaults(suiteName: "com.colliderli.iina")) -> String? {
+        let hasOwnGeometry = defaults?.string(forKey: "initialWindowSizePosition")?.isEmpty == false
+        let hasOwnSize = (defaults?.object(forKey: "resizeWindowOption") as? Int).map { $0 != 2 } ?? false
+        return hasOwnGeometry || hasOwnSize ? nil : "x70%"
+    }
+}
