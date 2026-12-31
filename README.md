@@ -25,7 +25,7 @@ Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any oth
 
 2. Download the zip from the [latest release](https://github.com/Fogucoco/streamlink-to-iina-gui/releases/latest), unpack it and move the app to Applications.
 3. Open the app. macOS blocks it the first time: go to **System Settings > Privacy & Security** and click **Open Anyway**.
-4. Open a Twitch or Kick channel in your browser and choose **Services > Streamlink to IINA** in the browser's app menu, for example **Safari**. Allow access to the browser when macOS asks.
+4. Open a Twitch or Kick channel in your browser. In the menu bar, click **Safari > Services > Streamlink to IINA** (if you use another browser, its name is there instead of Safari). When macOS asks, allow access to the browser.
 5. Pick a quality and press **Play**.
 
 Best with [iina-stream-chat](https://github.com/Fogucoco/iina-stream-chat), which shows Twitch and Kick chat in IINA's sidebar.
@@ -50,7 +50,7 @@ Best with [iina-stream-chat](https://github.com/Fogucoco/iina-stream-chat), whic
 
 ## Use
 
-**From the browser:** open the app menu next to the Apple logo (for example **Safari**), then **Services > Streamlink to IINA**. The first time, macOS asks whether the app may control the browser. It needs this to read the address of the tab.
+**From the browser:** in the menu bar, click **Safari > Services > Streamlink to IINA** (if you use another browser, its name is there instead of Safari). The first time, macOS asks whether the app may control the browser. It needs this to read the address of the tab.
 
 **By hand:** open the app and paste a link.
 
