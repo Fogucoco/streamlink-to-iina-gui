@@ -30,8 +30,11 @@ bin="$("${BUILD[@]}" --show-bin-path)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$bin/$EXEC_NAME" "$APP/Contents/MacOS/"
+# The debug symbols contain paths from the home folder.
+strip -S "$APP/Contents/MacOS/$EXEC_NAME"
 cp -R Resources/ "$APP/Contents/Resources/"
 cp LICENSE "$APP/Contents/Resources/"
+cp .build/artifacts/sparkle/Sparkle/LICENSE "$APP/Contents/Resources/Sparkle-LICENSE"
 mkdir "$APP/Contents/Frameworks"
 ditto "$bin/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 # Only sandboxed apps need these.
