@@ -150,7 +150,7 @@ final class StreamModel: ObservableObject {
                     }
                 case .failed(let failure):
                     self.fail(failure)
-                case .ended, .finished:
+                case .trouble, .moving, .ended, .finished:
                     return false
                 }
                 return true

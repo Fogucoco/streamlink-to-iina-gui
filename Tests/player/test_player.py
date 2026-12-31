@@ -16,18 +16,21 @@ SCRIPT = os.path.join(ROOT, "Resources", "safari-to-iina-player")
 
 # Runs the real script with short delays.
 WRAPPER = """
-import importlib.machinery, importlib.util, sys
+import importlib.machinery, importlib.util, json, os, sys
 sys.dont_write_bytecode = True
 loader = importlib.machinery.SourceFileLoader("player", sys.argv[1])
 module = importlib.util.module_from_spec(importlib.util.spec_from_loader("player", loader))
 loader.exec_module(module)
 module.POLL = 0.1
-module.RETRY_DELAYS = [0.1, 0.1, 0.1]
+module.RETRY_DELAYS = json.loads(os.environ.get("TEST_DELAYS", "[0.1, 0.1, 0.1]"))
+module.TROUBLE_AFTER = float(os.environ.get("TEST_TROUBLE", 10))
+module.MANUAL_PAUSE = 0.3
 sys.argv = sys.argv[1:]
 module.main()
 """
 
-# Each run takes the next step of the plan: "data SECONDS", "offline", "network" or "silent".
+# Each run takes the next step of the plan: "data SECONDS", "offline", "network", "silent",
+# "data SECONDS hang" (stays connected without data) or "ad SECONDS hang" (the same in an ad break).
 STREAMLINK = """
 import os, sys, time
 d = os.environ["FAKE_DIR"]
@@ -41,11 +44,15 @@ if step[0] == "offline":
 if step[0] == "network":
     print("error: Unable to open URL: x", file=sys.stderr)
     sys.exit(1)
+if step[0] == "ad":
+    print("[plugins.twitch][info] Detected advertisement break of 30 seconds", file=sys.stderr, flush=True)
 if step[0] == "silent":
     time.sleep(60)
 end = time.time() + float(step[1])
 while time.time() < end:
     sys.stdout.buffer.write(b"x" * 1000); sys.stdout.buffer.flush(); time.sleep(0.02)
+if step[-1] == "hang":
+    time.sleep(60)
 """
 
 FFMPEG = """
@@ -91,7 +98,7 @@ os._exit(0)
 
 
 class Session:
-    def __init__(self, plan, live=False, chat_url="https://www.twitch.tv/a", files=()):
+    def __init__(self, plan, live=False, chat_url="https://www.twitch.tv/a", files=(), env=None):
         self.temp = tempfile.TemporaryDirectory(prefix="t", dir=os.environ.get("TMPDIR"))
         self.dir = self.temp.name
         self.write("plan", plan)
@@ -107,7 +114,7 @@ class Session:
              f"--iina-cli={self.path('iina-cli')}", f"--mpv-log={self.path('mpv.log')}",
              f"--chat-url={chat_url}", "--title=-A title", "--geometry=x70%", "https://www.twitch.tv/a?x=1,2", "720p60"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True,
-            env={**os.environ, "FAKE_DIR": self.dir, "TMPDIR": self.dir})
+            env={**os.environ, "FAKE_DIR": self.dir, "TMPDIR": self.dir, **(env or {})})
 
     def path(self, name):
         return os.path.join(self.dir, name)
@@ -227,6 +234,33 @@ class PlayerTests(unittest.TestCase):
         events = s.finish()
         self.assertEqual(self.names(events), ["started", "opened", "ended", "closed"])
         self.assertIn("Unable to open URL", events[2]["error"])
+
+    def test_trouble_is_reported_until_the_picture_moves(self):
+        s = self.session("data 1,network,network,data 30", live=True,
+                         env={"TEST_TROUBLE": "0.5", "TEST_DELAYS": "[1, 1, 20, 1]"})
+        s.wait_for(lambda: "'attempt': 3, 'total': 4" in s.log_text(), "long pause")
+        time.sleep(0.4)
+        s.send("retry")     # otherwise the test would take 20 s
+        self.wait_for_event(s, "moving")
+        s.write("close", "")
+        events = s.finish()
+        names = self.names(events)
+        self.assertEqual(names[:3] + names[-2:], ["started", "opened", "trouble", "moving", "closed"])
+        phases = [e["phase"] for e in events if e["event"] == "trouble"]
+        self.assertIn("connecting", phases)
+        self.assertEqual(phases[-2:], ["retry", "connecting"])
+        self.assertNotIn("ended", names)
+
+    def test_silence_is_trouble_but_an_ad_break_is_not(self):
+        silent = self.session("data 1 hang", live=True, env={"TEST_TROUBLE": "0.5"})
+        ad = self.session("ad 1 hang", live=True, env={"TEST_TROUBLE": "0.5"})
+        self.wait_for_event(silent, "trouble")
+        time.sleep(1.5)
+        self.assertNotIn("event: trouble", ad.log_text())
+        for s in (silent, ad):
+            s.write("close", "")
+        self.assertEqual(silent.finish()[2], {"event": "trouble", "phase": "no_data"})
+        self.assertEqual(self.names(ad.finish()), ["started", "opened", "closed"])
 
     def test_resume_continues_in_the_same_window(self):
         s = self.session("data 1,offline,offline,data 30", live=True)

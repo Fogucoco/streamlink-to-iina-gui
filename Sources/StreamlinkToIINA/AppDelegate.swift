@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The question or the waiting window of a session whose stream has ended.
     private var endDialogs: [String: Dialog] = [:]
     private var waitWindows: [String: WaitWindowController] = [:]
+    /// Sessions with a stuck picture. nil: the user has hidden the window.
+    private var troubleWindows: [String: TroubleWindowController?] = [:]
     private var players: [String: Int32] = [:]      // process ids of IINA
     /// The app in front before this one: the one a service request comes from.
     private var lastExternalApp = NSWorkspace.shared.frontmostApplication
@@ -157,12 +159,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.players[files.id] = pid
                 case .failed(let failure):
                     if !handled { self?.showDialog(failure, context: title) }     // the window is gone
+                case .trouble(let trouble):
+                    self?.showTrouble(trouble, id: files.id, title: title)
+                case .moving:
+                    self?.hideTrouble(files.id, showPlayer: true)
                 case .ended(let failure):
+                    self?.hideTrouble(files.id)
                     self?.streamEnded(files.id, link: link, title: title, failure: failure)
                 case .finished:
                     // The player is closed, so there is nothing to wait for.
                     self?.sessions[files.id] = nil
                     self?.players[files.id] = nil
+                    self?.hideTrouble(files.id)
                     self?.endDialogs.removeValue(forKey: files.id)?.dismiss()
                     self?.waitWindows[files.id]?.close()
                     self?.updatePresence()
@@ -171,6 +179,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         sessions[files.id] = session
         return session
+    }
+
+    private func showTrouble(_ trouble: PlayerSession.Trouble, id: String, title: String) {
+        if troubleWindows[id] == nil {
+            let controller = TroubleWindowController(title: title)
+            controller.model.onTryNow = { [weak self] in self?.sessions[id]?.retryNow() }
+            controller.onClosed = { [weak self] in
+                guard let self, self.troubleWindows[id] != nil else { return }
+                self.troubleWindows.updateValue(nil, forKey: id)
+            }
+            troubleWindows.updateValue(controller, forKey: id)
+            controller.model.update(trouble)
+            controller.present()
+        } else if case .some(.some(let controller)) = troubleWindows[id] {
+            controller.model.update(trouble)
+        }
+    }
+
+    private func hideTrouble(_ id: String, showPlayer: Bool = false) {
+        guard case .some(.some(let controller)) = troubleWindows.removeValue(forKey: id) else { return }
+        if showPlayer, NSApp.isActive, let pid = players[id] {
+            Handover.activate(pid: pid) { controller.close() }
+        } else {
+            controller.close()
+        }
     }
 
     /// Says that the stream is over and offers to wait for it. The IINA window stays as it is meanwhile.

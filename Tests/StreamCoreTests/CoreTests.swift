@@ -327,6 +327,11 @@ final class ProcessTests: FolderTestCase {
                        [.started, .ended(.connectionLost), .finished])
         XCTAssertEqual(try run(#"echo '{"event":"started"}'; echo '{"event":"opened","pid":42}'"#),
                        [.started, .opened(pid: 42), .finished])
+        XCTAssertEqual(try run(#"echo '{"event":"started"}'; echo '{"event":"trouble","phase":"no_data"}'; "#
+                               + #"echo '{"event":"trouble","phase":"connecting","attempt":2,"total":8}'; "#
+                               + #"echo '{"event":"trouble","phase":"retry","attempt":3,"total":8,"seconds":4.5}'; echo '{"event":"moving"}'"#),
+                       [.started, .trouble(.noData), .trouble(.connecting(attempt: 2, total: 8)),
+                        .trouble(.retry(attempt: 3, total: 8, seconds: 4.5)), .moving, .finished])
         let crashed = try run("exit 4")
         XCTAssertEqual(crashed.count, 2)
         guard case .failed(.unexpected) = crashed.first else { return XCTFail("\(crashed)") }

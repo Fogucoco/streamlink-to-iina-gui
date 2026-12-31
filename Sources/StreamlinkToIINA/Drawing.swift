@@ -61,6 +61,15 @@ enum Drawing {
                 setUp(model)
                 try save(StreamView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
             }
+            for (name, trouble) in [
+                ("trouble-nodata", .noData), ("trouble-connecting", .connecting(attempt: 3, total: 8)),
+                ("trouble-retry", .retry(attempt: 4, total: 8, seconds: 10)),
+            ] as [(String, PlayerSession.Trouble)] {
+                let model = TroubleModel(title: "some_channel")
+                model.update(trouble)
+                try save(TroubleView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
+                model.stop()
+            }
             for (name, phase, seconds, canTry) in [
                 ("wait-checking", .checking, 0, false), ("wait-paused", .paused(.offline), 12, true),
                 ("wait-limited", .paused(.rateLimited), 118, false), ("wait-gaveup", .gaveUp, 0, false),

@@ -11,8 +11,18 @@ public final class PlayerSession {
         case failed(Failure)
         /// A live stream is offline or could not be resumed. The session holds until `resume` or `stop`.
         case ended(Failure)
+        /// The picture of a live stream stands still, and the script tries to get it going.
+        case trouble(Trouble)
+        /// The picture moves again after `.trouble`.
+        case moving
         /// The script and its processes are gone. Always the last event.
         case finished
+    }
+
+    public enum Trouble: Equatable {
+        case noData
+        case connecting(attempt: Int, total: Int)
+        case retry(attempt: Int, total: Int, seconds: Double)
     }
 
     public let files: LogStore.SessionFiles
@@ -45,6 +55,9 @@ public final class PlayerSession {
     /// Starts the stream again in the same IINA window. Only after `.ended`.
     public func resume() { process?.send("resume") }
 
+    /// Starts the next attempt to reconnect at once. Only during `.trouble`; the script keeps a short pause.
+    public func retryNow() { process?.send("retry") }
+
     /// Lets IINA play what is left. Only after `.ended`.
     public func stop() { process?.send("stop") }
 
@@ -62,6 +75,19 @@ public final class PlayerSession {
         case "failed":
             reported = true
             onEvent(.failed(message["source"] as? String == "iina" ? .iinaDidNotStart : Failure(streamlinkError: error)))
+        case "trouble":
+            let attempt = message["attempt"] as? Int ?? 1, total = message["total"] as? Int ?? 1
+            switch message["phase"] as? String {
+            case "retry":
+                let seconds = (message["seconds"] as? NSNumber)?.doubleValue ?? 0
+                onEvent(.trouble(.retry(attempt: attempt, total: total, seconds: seconds)))
+            case "connecting":
+                onEvent(.trouble(.connecting(attempt: attempt, total: total)))
+            default:
+                onEvent(.trouble(.noData))
+            }
+        case "moving":
+            onEvent(.moving)
         case "ended":
             onEvent(.ended(Failure(reconnectError: error)))
         default:

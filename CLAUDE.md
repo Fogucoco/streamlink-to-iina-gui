@@ -15,7 +15,7 @@ The repository is private and will become public later. Never commit secrets, pe
 ./build.sh --install     # also into ~/Applications, refreshes the Services menu
 ./scripts/test.sh        # Swift and Python tests in parallel
 ./scripts/package.sh     # release zip in dist/
-./scripts/simulate.sh    # the real app and IINA with a fake stream that ends and comes back
+./scripts/simulate.sh    # the real app and IINA with a fake stream that ends and comes back; --drop breaks the connection instead
 swift test --scratch-path build/test --filter QualityTests
 python3 -I Tests/player/test_player.py PlayerTests.test_recording_ends_quietly
 "build/Streamlink to IINA.app/Contents/MacOS/StreamlinkToIINA" --render-ui <folder>   # pictures of every window state
@@ -42,6 +42,7 @@ Builds and the Python tests fail in Claude Code's sandbox (compiler temp files, 
 - **Processes** run in their own group (`ChildProcess`). When the leader exits, the rest of the group is killed. IINA gets its own session, so this never touches it.
 - **Tab address** is read by `osascript` in the background: `NSAppleScript` would block the main thread while macOS shows its permission dialog.
 - **End of a live stream**: "No playable streams found" is the site's own answer, so no more attempts follow. `ended` is sent when the player has shown its buffer, so the dialog appears as the picture stops. Network errors use all reconnect attempts first. After `ended` the script holds the IINA window until the app sends `resume` or `stop` on its stdin. The app offers to wait and does the checks itself (`WaitModel`).
+- **Trouble window**: when a live picture stands still for 10 s, the script sends `trouble` and the app shows what it is doing (`TroubleWindow`). It takes no focus and closes on `moving`. Not during Twitch ad breaks, which streamlink leaves out. The attempts belong to the script; "Try Now" uses up one of them, so it can't be abused.
 - **Waiting** (`WaitPlan`): up to 15 minutes, a check every 15 s, after 3 minutes every 30 s. "Try Now" has a growing pause, and "429" means two minutes of silence. Keep request rates low: Twitch can hide a rate limit behind "No playable streams".
 - **IINA in front**: since macOS 14 only the active app can pass its place on, and IINA is started by a background script. So the window stays until IINA's process is known (`opened`, mpv's `pid`), hands over activation, and only then closes.
 - **IINA window size**: `--mpv-geometry=x70%`, because 1080p is small on Retina displays. Left out if the user has set a size in IINA.

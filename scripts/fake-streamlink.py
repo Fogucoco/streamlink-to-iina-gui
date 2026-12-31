@@ -1,4 +1,4 @@
-"""Stands in for streamlink in simulate.sh, which puts LIVE and OFFLINE in front of this text.
+"""Stands in for streamlink in simulate.sh, which puts LIVE, OFFLINE and DROP in front of this text.
 
 The stream starts with the first playback, ends after LIVE seconds and comes back OFFLINE seconds later.
 """
@@ -24,6 +24,8 @@ else:
 
 if LIVE <= elapsed < LIVE + OFFLINE:
     error = "No playable streams found on this URL: " + sys.argv[-1 if not playing else -2]
+    if DROP:
+        error = "Unable to open URL: the simulated connection is down"
     if playing:
         sys.exit("error: " + error)
     print(json.dumps({"error": error}))

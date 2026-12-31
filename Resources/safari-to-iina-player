@@ -31,6 +31,10 @@ Usage: safari-to-iina-player [--live] --streamlink PATH --ffmpeg PATH --iina-cli
     failed   nothing was played; "source" is "stream" or "iina", "error" is streamlink's message
     ended    a live stream is offline or could not be resumed; "error" is streamlink's last message.
              Sent when the player has shown everything it had buffered
+    trouble  the picture of a live stream has stood still for a while. "phase" is "no_data", "retry"
+             (next attempt in "seconds") or "connecting"; the last two have "attempt" and "total"
+    moving   the picture moves again after "trouble"
+- During "trouble" the line "retry" on stdin starts the next attempt at once.
 - After "ended" the script waits for a line on stdin: "resume" starts the stream again in the same
   window, "stop" or the end of stdin lets IINA play what is left and finish.
     closed   the player is gone, usually because the user closed the window
@@ -51,8 +55,10 @@ import threading
 import time
 
 POLL = 2                # seconds between player checks
-FAST_POLL = 0.2         # the same while the app waits for "opened" or "ended"
+FAST_POLL = 0.2         # the same while the app waits for news
 STALL_LOG = 10          # log a stall after this many seconds without progress
+TROUBLE_AFTER = 10      # tell the app about a picture that stands still for this long (--live)
+MANUAL_PAUSE = 5        # seconds between attempts, also when the user asks for the next one
 STALL_RESTART = 45      # restart streamlink after this long with an empty buffer (--live)
 STATUS_EVERY = 300      # seconds between routine status lines
 RETRY_DELAYS = [1, 2, 5, 10, 15, 30, 30, 30]  # then give up
@@ -66,6 +72,7 @@ NOISE = re.compile(r"\]\[debug\] (Reloading playlist|Adding segment|Writing segm
                    r"|Download of segment|Queuing|Discarding)")
 
 OFFLINE = "No playable streams found"  # the site answered: nothing is live. Network errors differ.
+AD_BREAK = re.compile(r"Detected advertisement break of (\d+)")  # streamlink leaves the ads out
 ERROR_LINE = re.compile(r"^error: |\[error\]")
 
 PROPS = ["time-pos", "pause", "speed", "paused-for-cache", "demuxer-cache-duration",
@@ -156,6 +163,11 @@ class Player:
         self.last_error = ""    # last error line of the current streamlink
         self.log_threads = []
         self.waiting = False    # the stream has ended, the app decides what happens next
+        self.app_gone = False   # stdin is closed
+        self.reconnecting = False  # since the connection was lost, until the picture moves
+        self.trouble = None     # the last "trouble" that was sent
+        self.failed_at = 0.0    # when the last attempt was over
+        self.ad_until = 0.0
         self.end_pending = False  # "ended" is not sent yet: the player still has something to show
 
     # --- processes ---
@@ -225,6 +237,9 @@ class Player:
             line = line.decode(errors="replace").rstrip()
             if line and not NOISE.search(line):
                 log(f"{name}: {line[:300]}")
+            ad = AD_BREAK.search(line)
+            if ad:
+                self.ad_until = time.monotonic() + int(ad[1])
             if name == "streamlink" and ERROR_LINE.search(line):
                 self.last_error = line[:300]
 
@@ -287,6 +302,11 @@ class Player:
         if pos != self.last_pos or state["pause"] or not self.played:
             if self.stall_logged:
                 log(f"playback moves again: {json.dumps(state)}")
+            if pos is not None:
+                self.reconnecting = False
+                if self.trouble:
+                    self.trouble = None
+                    emit("moving")
             self.last_pos, self.progress_at, self.stall_logged = pos, now, False
             return
         stalled = now - self.progress_at
@@ -337,6 +357,9 @@ class Player:
         if self.waiting:
             return self.end_pending or self.check_command(now)
         if self.retry_at is not None:
+            if (self.trouble and now < self.retry_at and now - self.failed_at >= MANUAL_PAUSE
+                    and self.read_command() == "retry"):
+                self.retry_at = now
             if now >= self.retry_at:
                 self.start_streamlink()
                 if self.reload_pending:
@@ -375,6 +398,8 @@ class Player:
     def report_end(self):
         self.join_logs()
         self.waiting = self.end_pending = True
+        self.trouble = None
+        self.reconnecting = False
         log("the stream has ended, waiting until the player has shown the rest")
 
     def check_end(self, state):
@@ -392,16 +417,48 @@ class Player:
 
     def check_command(self, now):
         """Follow the app's answer to "ended"."""
-        if not select.select([0], [], [], 0)[0]:
-            return True
-        command = os.read(0, 1024).decode(errors="replace").split()
-        log(f"command: {command}")
-        if "resume" not in command:
-            return False
-        self.waiting = False
-        self.failures = 0
-        self.retry_at = now
-        return True
+        command = self.read_command()
+        if command == "resume":
+            self.waiting = False
+            self.failures = 0
+            self.retry_at = now
+            self.progress_at = now + 10  # it takes a while until the picture moves
+        return command != "stop"
+
+    def read_command(self):
+        """Return the app's last command, if any. Without the app it is "stop"."""
+        if not self.app_gone:
+            if not select.select([0], [], [], 0)[0]:
+                return None
+            words = os.read(0, 1024).decode(errors="replace").split()
+            if words:
+                log(f"command: {words}")
+                return words[-1]
+            self.app_gone = True
+        return "stop"
+
+    def check_trouble(self, now):
+        """Tell the app what is going on while the picture stands still."""
+        if (not self.args.live or not self.played or self.waiting or self.pipe_w is None
+                or now - self.progress_at < TROUBLE_AFTER):
+            return
+        running = self.streamlink.poll() is None
+        if self.retry_at is not None:
+            trouble = {"phase": "retry", "attempt": self.failures}
+        elif self.reconnecting:
+            trouble = {"phase": "connecting", "attempt": self.failures}
+        elif running and now < self.ad_until + TROUBLE_AFTER:
+            return
+        else:
+            trouble = {"phase": "no_data"}
+        if trouble != self.trouble:
+            self.trouble = trouble
+            details = dict(trouble)
+            if "attempt" in details:
+                details["total"] = len(RETRY_DELAYS)
+            if self.retry_at is not None:
+                details["seconds"] = max(0, round(self.retry_at - now, 1))
+            emit("trouble", **details)
 
     def schedule_retry(self, ran, now):
         if ran >= HEALTHY_RUN:
@@ -413,6 +470,8 @@ class Player:
         delay = RETRY_DELAYS[self.failures]
         self.failures += 1
         self.retry_at = now + delay
+        self.failed_at = now
+        self.reconnecting = True
         log(f"reconnecting in {delay}s (attempt {self.failures}/{len(RETRY_DELAYS)})")
         return True
 
@@ -429,7 +488,8 @@ class Player:
         warned = False
         while True:
             try:
-                self.iina.wait(POLL if self.mpv_seen and not self.end_pending else FAST_POLL)
+                calm = self.mpv_seen and not self.end_pending and not self.trouble
+                self.iina.wait(POLL if calm else FAST_POLL)
                 log(f"IINA quit (code {self.iina.returncode})")
                 if self.iina.returncode != 0 and not self.mpv_seen:
                     emit("failed", source="iina", error="")
@@ -457,6 +517,8 @@ class Player:
             if self.pipe_w is not None and not self.check_streamlink(now):
                 os.close(self.pipe_w)  # IINA plays what is buffered, then reaches the end
                 self.pipe_w = None
+            if state:
+                self.check_trouble(now)
 
     def cleanup(self):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a late request to stop must not cut this short

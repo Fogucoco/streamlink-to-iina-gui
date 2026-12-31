@@ -113,33 +113,16 @@ struct WaitView: View {
     let close: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
-            Text(model.title).font(.headline).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            VStack(spacing: 10) {
-                if isWaiting { ProgressView() }
-                Text(status)
-                Text(detail).foregroundStyle(.secondary).monospacedDigit()
+        ProgressCard(title: model.title, isBusy: isWaiting, status: status, detail: detail) {
+            if isWaiting {
+                TryNowButton(isEnabled: model.canTryNow, action: model.tryNow)
+            } else if model.phase == .gaveUp {
+                Button(tr("Wait Again", "Ждать ещё"), action: model.start)
             }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 110)
-            HStack {
-                if isWaiting {
-                    Button(tr("Try Now", "Повторить сейчас"), action: model.tryNow)
-                        .disabled(!model.canTryNow)
-                        .help(tr("Becomes available after a short pause, so that the site doesn’t block you for too many requests",
-                                 "Становится доступна после небольшой паузы, чтобы сайт не ограничил вас за частые запросы"))
-                } else if model.phase == .gaveUp {
-                    Button(tr("Wait Again", "Ждать ещё"), action: model.start)
-                }
-                Spacer()
-                Button(isWaiting ? tr("Stop Waiting", "Не ждать") : tr("Close", "Закрыть"), action: close)
-                    .keyboardShortcut(.cancelAction)
-            }
+            Spacer()
+            Button(isWaiting ? tr("Stop Waiting", "Не ждать") : tr("Close", "Закрыть"), action: close)
+                .keyboardShortcut(.cancelAction)
         }
-        .padding(20)
-        .frame(width: 400)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var isWaiting: Bool {
@@ -169,6 +152,45 @@ struct WaitView: View {
         case .gaveUp: return tr("You can wait for another 15 minutes.", "Можно подождать ещё 15 минут.")
         case .broken(let failure): return failure.message
         }
+    }
+}
+
+/// The look shared by the windows that wait for a stream.
+struct ProgressCard<Buttons: View>: View {
+    let title: String
+    let isBusy: Bool
+    let status: String
+    let detail: String
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text(title).font(.headline).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 10) {
+                if isBusy { ProgressView() }
+                Text(status)
+                Text(detail).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 110)
+            HStack { buttons }
+        }
+        .padding(20)
+        .frame(width: 400)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct TryNowButton: View {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(tr("Try Now", "Повторить сейчас"), action: action)
+            .disabled(!isEnabled)
+            .help(tr("Becomes available after a short pause, so that the site doesn’t block you for too many requests",
+                     "Становится доступна после небольшой паузы, чтобы сайт не ограничил вас за частые запросы"))
     }
 }
 
