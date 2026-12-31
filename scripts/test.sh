@@ -3,7 +3,10 @@
 set -uo pipefail
 cd "${0:A:h}/.."
 python="$(command -v /opt/homebrew/bin/python3 || command -v /usr/local/bin/python3)"
-"$python" -I Tests/player/test_player.py & player=$!
-swift test --scratch-path build/test; core=$?
-wait $player; script=$?
-exit $(( core || script ))
+players=()
+for shard in 0/3 1/3 2/3; do
+  "$python" -I Tests/player/test_player.py --shard $shard & players+=($!)
+done
+swift test --scratch-path build/test; result=$?
+for pid in $players; do wait $pid || result=1; done
+exit $result
