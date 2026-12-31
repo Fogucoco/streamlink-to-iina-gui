@@ -63,15 +63,19 @@ json.dump({"args": sys.argv[1:], "sid": os.getsid(0), "pid": os.getpid()}, open(
 print("noise on stdout", flush=True)
 if os.path.exists(d + "/iina-broken"): sys.exit(1)
 state = {"time-pos": None, "pause": False, "speed": 1, "paused-for-cache": False,
-         "demuxer-cache-duration": 5, "pid": os.getpid(), "eof-reached": os.path.exists(d + "/false-eof"), "idle-active": False}
+         "demuxer-cache-duration": 0, "pid": os.getpid(), "eof-reached": os.path.exists(d + "/false-eof"), "idle-active": False}
+last = 0
 def read():
+    global last
     while data := os.read(0, 65536):
         state["time-pos"] = (state["time-pos"] or 0) + len(data)
+        last = time.time()
     open(d + "/iina.eof", "w").close()
 threading.Thread(target=read, daemon=True).start()
 def serve(c):
     for line in c.makefile("rb"):
         r = json.loads(line); cmd = r["command"]
+        state["demuxer-cache-duration"] = 5 if time.time() - last < 0.3 or os.path.exists(d + "/buffered") else 0
         if cmd[0] == "loadfile":
             state["eof-reached"] = False
             open(d + "/reloaded", "w").close()
@@ -204,6 +208,16 @@ class PlayerTests(unittest.TestCase):
         events = s.finish()
         self.assertEqual(self.names(events), ["started", "opened", "ended", "closed"])
         self.assertIn("No playable streams found", events[2]["error"])
+
+    def test_end_is_reported_after_the_buffer_is_shown(self):
+        s = self.session("data 1,offline", live=True, files=["buffered"])
+        s.wait_for(lambda: "waiting until the player has shown" in s.log_text(), "end of the stream")
+        time.sleep(1)
+        self.assertNotIn("event: ended", s.log_text())
+        os.remove(s.path("buffered"))
+        self.wait_for_event(s, "ended")
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish()), ["started", "opened", "ended", "closed"])
 
     def test_network_errors_use_all_attempts(self):
         s = self.session("data 1,network", live=True)

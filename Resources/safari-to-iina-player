@@ -29,7 +29,8 @@ Usage: safari-to-iina-player [--live] --streamlink PATH --ffmpeg PATH --iina-cli
     started  data arrives, IINA is opening
     opened   IINA is running; "pid" is its process id
     failed   nothing was played; "source" is "stream" or "iina", "error" is streamlink's message
-    ended    a live stream is offline or could not be resumed; "error" is streamlink's last message
+    ended    a live stream is offline or could not be resumed; "error" is streamlink's last message.
+             Sent when the player has shown everything it had buffered
 - After "ended" the script waits for a line on stdin: "resume" starts the stream again in the same
   window, "stop" or the end of stdin lets IINA play what is left and finish.
     closed   the player is gone, usually because the user closed the window
@@ -50,7 +51,7 @@ import threading
 import time
 
 POLL = 2                # seconds between player checks
-CONNECT_POLL = 0.2      # the same until IINA answers for the first time
+FAST_POLL = 0.2         # the same while the app waits for "opened" or "ended"
 STALL_LOG = 10          # log a stall after this many seconds without progress
 STALL_RESTART = 45      # restart streamlink after this long with an empty buffer (--live)
 STATUS_EVERY = 300      # seconds between routine status lines
@@ -154,7 +155,8 @@ class Player:
         self.status_at = 0.0
         self.last_error = ""    # last error line of the current streamlink
         self.log_threads = []
-        self.waiting = False    # "ended" was sent, the app decides what happens next
+        self.waiting = False    # the stream has ended, the app decides what happens next
+        self.end_pending = False  # "ended" is not sent yet: the player still has something to show
 
     # --- processes ---
 
@@ -333,7 +335,7 @@ class Player:
     def check_streamlink(self, now):
         """Return False when there is nothing more to play."""
         if self.waiting:
-            return self.check_command(now)
+            return self.end_pending or self.check_command(now)
         if self.retry_at is not None:
             if now >= self.retry_at:
                 self.start_streamlink()
@@ -372,8 +374,21 @@ class Player:
 
     def report_end(self):
         self.join_logs()
-        self.waiting = True
-        emit("ended", error=self.last_error)
+        self.waiting = self.end_pending = True
+        log("the stream has ended, waiting until the player has shown the rest")
+
+    def check_end(self, state):
+        """Send "ended" when the picture stops, not while the buffer is still playing."""
+        if not self.end_pending:
+            return
+        if state:
+            shown = (state["paused-for-cache"] or state["eof-reached"]
+                     or (state["demuxer-cache-duration"] or 0) < 0.3)
+        else:
+            shown = not self.mpv_seen or self.mpv_misses > 20  # the player can't tell
+        if shown:
+            self.end_pending = False
+            emit("ended", error=self.last_error)
 
     def check_command(self, now):
         """Follow the app's answer to "ended"."""
@@ -414,7 +429,7 @@ class Player:
         warned = False
         while True:
             try:
-                self.iina.wait(POLL if self.mpv_seen else CONNECT_POLL)
+                self.iina.wait(POLL if self.mpv_seen and not self.end_pending else FAST_POLL)
                 log(f"IINA quit (code {self.iina.returncode})")
                 if self.iina.returncode != 0 and not self.mpv_seen:
                     emit("failed", source="iina", error="")
@@ -438,6 +453,7 @@ class Player:
             elif not self.mpv_seen and not warned and now - begin > IPC_TIMEOUT:
                 warned = True
                 log("no IPC connection to the player; can't see its state")
+            self.check_end(state)
             if self.pipe_w is not None and not self.check_streamlink(now):
                 os.close(self.pipe_w)  # IINA plays what is buffered, then reaches the end
                 self.pipe_w = None
