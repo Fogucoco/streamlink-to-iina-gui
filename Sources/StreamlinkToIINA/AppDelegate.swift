@@ -5,7 +5,8 @@ let appName = "Streamlink to IINA"
 let openRequest = Notification.Name("app.streamlink-to-iina.open")
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    private let updates = Updates()
     private var windows: [StreamWindowController] = []
     private var dialogs: [Dialog] = []
     private var sessions: [String: PlayerSession] = [:]
@@ -36,6 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         LogStore.shared.write("launched")
+        updates.isPlaying = { [weak self] in self?.sessions.isEmpty == false }
+        updates.onFinished = { [weak self] in self?.updatePresence() }
+        // Not in a simulation (scripts/simulate.sh).
+        if ProcessInfo.processInfo.environment["STREAMLINK_TO_IINA_BIN"] == nil { updates.start() }
         let isDefault = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
         // A launch by the Services menu is followed by the request. If none comes, show the field.
         DispatchQueue.main.asyncAfter(deadline: .now() + (isDefault ? 0.3 : 3)) { [weak self] in
@@ -84,6 +89,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func newWindow(_ sender: Any?) { _ = openWindow(typed: true) }
 
+    @objc func checkForUpdates(_ sender: Any?) { updates.check() }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action != #selector(checkForUpdates(_:)) || updates.canCheck
+    }
+
     private func openWindow(typed: Bool) -> StreamWindowController {
         let controller = StreamWindowController(typed: typed)
         controller.onClosed = { [weak self] closed in
@@ -121,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private var isIdle: Bool { windows.isEmpty && waitWindows.isEmpty && dialogs.isEmpty && sessions.isEmpty }
+    private var isIdle: Bool { windows.isEmpty && waitWindows.isEmpty && dialogs.isEmpty && sessions.isEmpty && !updates.isBusy }
 
     // MARK: Service
 
@@ -254,6 +265,7 @@ enum MainMenu {
         }
         add(appName, [
             (tr("About \(appName)", "О приложении \(appName)"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+            (tr("Check for Updates…", "Проверить обновления…"), #selector(AppDelegate.checkForUpdates(_:)), ""),
             (tr("Quit \(appName)", "Завершить \(appName)"), #selector(NSApplication.terminate(_:)), "q"),
         ])
         add(tr("File", "Файл"), [

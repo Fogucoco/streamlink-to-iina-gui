@@ -9,6 +9,9 @@ EXEC_NAME="StreamlinkToIINA"
 BUNDLE_ID="app.streamlink-to-iina"
 VERSION="1.0.0"
 MIN_MACOS="13.0"
+FEED_URL="https://github.com/Fogucoco/streamlink-to-iina-gui/releases/latest/download/appcast.xml"
+# Updates must be signed with the matching private key, which is in the maintainer's keychain.
+UPDATE_KEY="SrklB0ZCKZ89TZstR6JErZAn4+fNQ47Kchx8AvlA2qM="
 
 cd "${0:A:h}"
 APP="build/$APP_NAME.app"
@@ -29,6 +32,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$bin/$EXEC_NAME" "$APP/Contents/MacOS/"
 cp -R Resources/ "$APP/Contents/Resources/"
 cp LICENSE "$APP/Contents/Resources/"
+mkdir "$APP/Contents/Frameworks"
+ditto "$bin/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+# Only sandboxed apps need these.
+rm -rf "$APP/Contents/Frameworks/Sparkle.framework/"{XPCServices,Versions/B/XPCServices}
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -50,6 +57,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticTermination</key><false/>
   <key>NSSupportsSuddenTermination</key><false/>
+  <key>SUFeedURL</key><string>$FEED_URL</string>
+  <key>SUPublicEDKey</key><string>$UPDATE_KEY</string>
+  <key>SUEnableAutomaticChecks</key><true/>
+  <key>SUAutomaticallyUpdate</key><true/>
+  <key>SUVerifyUpdateBeforeExtraction</key><true/>
+  <key>SURequireSignedFeed</key><true/>
   <key>NSAppleEventsUsageDescription</key><string>$APP_NAME reads the address of the current browser tab to play its stream.</string>
   <key>NSServices</key>
   <array>
@@ -70,8 +83,11 @@ rm -rf build/AppIcon.iconset
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf build/AppIcon.iconset
 
-codesign --force --sign - --timestamp=none "$APP"
-codesign --verify --strict "$APP"
+sparkle="$APP/Contents/Frameworks/Sparkle.framework"
+for part in "$sparkle/Versions/B/Autoupdate" "$sparkle/Versions/B/Updater.app" "$sparkle" "$APP"; do
+  codesign --force --sign - --timestamp=none "$part"
+done
+codesign --verify --deep --strict "$APP"
 echo "Built: $APP ($(lipo -archs "$APP/Contents/MacOS/$EXEC_NAME"))"
 
 (( install )) || exit 0
