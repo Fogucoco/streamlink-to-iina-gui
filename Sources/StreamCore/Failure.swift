@@ -13,6 +13,8 @@ public func tr(_ en: String, _ ru: String) -> String { Language.current == .ru ?
 /// Everything that can go wrong, with a text for people.
 public enum Failure: Error, Equatable {
     case offline
+    /// streamlink plays live streams from YouTube, but hardly any videos.
+    case protectedVideo
     case unsupportedSite
     case qualityGone
     case streamlink(String)
@@ -36,6 +38,8 @@ public enum Failure: Error, Equatable {
             self = .unsupportedSite
         } else if text.contains("No playable streams found") {
             self = .offline
+        } else if text.contains("does not support protected videos") {
+            self = .protectedVideo
         } else if text.contains("The specified stream(s)") && text.contains("could not be found") {
             self = .qualityGone
         } else {
@@ -59,6 +63,7 @@ public enum Failure: Error, Equatable {
     public var title: String {
         switch self {
         case .offline: return tr("The stream is offline", "Стрим сейчас не идёт")
+        case .protectedVideo: return tr("This video can’t be played", "Это видео не открыть")
         case .unsupportedSite: return tr("This site is not supported", "Этот сайт не поддерживается")
         case .qualityGone: return tr("This quality is not available", "Это качество недоступно")
         case .streamlink: return tr("streamlink reported an error", "streamlink сообщил об ошибке")
@@ -85,6 +90,9 @@ public enum Failure: Error, Equatable {
         switch self {
         case .offline:
             return tr("There is nothing to play on this page right now.", "На этой странице сейчас нечего воспроизводить.")
+        case .protectedVideo:
+            return tr("streamlink can play live streams from this site, but not protected videos.",
+                      "streamlink умеет открывать с этого сайта прямые эфиры, но не защищённые видео.")
         case .unsupportedSite:
             return tr("streamlink can’t play videos from this page.", "streamlink не умеет открывать видео с этой страницы.")
         case .qualityGone:

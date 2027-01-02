@@ -57,6 +57,12 @@ public final class PlayerSession {
         process?.terminate()
     }
 
+    /// Quits the IINA of this session too. Only after `.started`.
+    public func quitPlayer() {
+        cancelled = true
+        process?.signal(SIGUSR1)
+    }
+
     /// Opens IINA. Only after `.ready`.
     public func open() { process?.send("open") }
 

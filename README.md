@@ -67,7 +67,7 @@ After the installation, you pick from the list of qualities for every stream. To
 
 - **Choose Quality…** shows all qualities of the stream.
 - **Play Best Now** starts the best one.
-- **Cancel** goes back to the favorites. If you started from the browser, it closes the window.
+- **Cancel** goes back to the favorites. If you started from the browser, it closes the window. If IINA is already opening, it quits again.
 
 ### Favorites
 
@@ -90,7 +90,7 @@ Click the gear under your favorites, or choose **Streamlink to IINA > Settings�
 - **Default quality:** with **Manual**, the app shows the list of qualities for every stream, with your last choice selected. With any other setting, streams start at once in that quality, with 60 frames per second if the stream has them, and picking another one counts for that stream only.
 - **If not available:** (not for **Manual** and **Best**) what to do if a stream doesn't have that quality: play the next lower, the next higher or the best one, or show the list.
 - **Recommend the IINA Stream Chat plugin:** the "Chat beside the video" line. It is never shown while the plugin is installed.
-- **Offer updates:** see [Updates](#updates).
+- **Offer updates:** see [Updates](#updates). **Check Now** looks for a new version at once.
 - **Reset Settings…** sets the quality and the recommendation back, and the order of the favorites if you want. Your favorite channels stay.
 
 ## When a stream drops or ends
@@ -114,7 +114,7 @@ The app looks for a new version once a day and asks what to do:
 
 If you are opening a stream, it loads behind the window and starts after you choose. While a stream is playing, the app doesn't ask.
 
-To stop this, turn off **Offer updates** in the settings. To check at once, choose **Streamlink to IINA > Check for Updates…** while a window of the app is open. Updates come from this repository's releases, through [Sparkle](https://sparkle-project.org), and are installed only if their signature is right.
+To stop this, turn off **Offer updates** in the settings. To check at once, click **Check Now** there. Updates come from this repository's releases, through [Sparkle](https://sparkle-project.org), and are installed only if their signature is right.
 
 Version 1.0.0 doesn't ask: it updates by itself when it quits.
 

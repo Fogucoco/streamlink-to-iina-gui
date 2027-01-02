@@ -241,6 +241,7 @@ final class FailureTests: XCTestCase {
 
     func testStreamlinkErrors() {
         XCTAssertEqual(Failure(streamlinkError: "No plugin can handle URL: https://example.com"), .unsupportedSite)
+        XCTAssertEqual(Failure(streamlinkError: "error: This plugin does not support protected videos, try yt-dlp instead"), .protectedVideo)
         XCTAssertEqual(Failure(streamlinkError: "error: No playable streams found on this URL: x"), .offline)
         XCTAssertEqual(Failure(streamlinkError: "error: The specified stream(s) '1p' could not be found.\n"), .qualityGone)
         XCTAssertEqual(Failure(streamlinkError: "Traceback\n[cli][error] Unable to open URL: x\n\n"), .streamlink("Unable to open URL: x"))
@@ -259,7 +260,7 @@ final class FailureTests: XCTestCase {
     }
 
     func testEveryTextHasTwoLanguages() {
-        let all: [Failure] = [.offline, .unsupportedSite, .qualityGone, .streamlink(""), .streamlinkMissing, .ffmpegMissing,
+        let all: [Failure] = [.offline, .protectedVideo, .unsupportedSite, .qualityGone, .streamlink(""), .streamlinkMissing, .ffmpegMissing,
                               .pythonMissing, .iinaMissing, .iinaDidNotStart, .browserAccessDenied(browser: "Safari"),
                               .unsupportedBrowser(nil), .noLink(browser: "Safari"), .notWebLink, .notChannel, .channelNotFound("a"),
                               .channelNotLive(NameSearch(name: "a", twitch: ChannelInfo(channel: Channel(.twitch, "a")!, status: .offline), kick: nil)),

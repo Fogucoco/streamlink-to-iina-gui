@@ -45,6 +45,7 @@ Usage: safari-to-iina-player [--live] [--hold] --streamlink PATH --ffmpeg PATH -
 - After "ended" the script waits for a line on stdin: "resume" starts the stream again in the same
   window, "stop" or the end of stdin lets IINA play what is left and finish.
     closed   the player is gone, usually because the user closed the window
+- SIGUSR1 after "started" quits this IINA and ends the script: the user has changed their mind.
 """
 import argparse
 import json
@@ -177,6 +178,7 @@ class Player:
         self.trouble = None     # the last "trouble" that was sent
         self.failed_at = 0.0    # when the last attempt was over
         self.ad_until = 0.0
+        self.quits_iina = False  # SIGUSR1
         self.end_pending = False  # "ended" is not sent yet: the player still has something to show
 
     # --- processes ---
@@ -224,6 +226,29 @@ class Player:
                                           daemon=True)
                 thread.start()
                 self.log_threads.append(thread)
+
+    def quit_iina(self):
+        """Every start of iina-cli has an IINA process of its own, so other players are not touched."""
+        if not self.iina:
+            return
+        # iina-cli puts IINA into another process group, but both are in the session that began with it.
+        pids = []
+        for pid in map(int, subprocess.run(["/bin/ps", "-axo", "pid="], capture_output=True).stdout.split()):
+            try:
+                if os.getsid(pid) == self.iina.pid:
+                    pids.append(pid)
+            except OSError:
+                pass
+        log(f"quitting IINA: {pids}")
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            for pid in pids:
+                try:
+                    if os.getsid(pid) == self.iina.pid:
+                        os.kill(pid, sig)
+                except OSError:
+                    pass
+            if sig == signal.SIGTERM:
+                time.sleep(0.5)
 
     def wait_for_data(self):
         """Wait for the first data of the stream. Return False if it ended without any."""
@@ -574,7 +599,10 @@ class Player:
                 self.check_trouble(now)
 
     def cleanup(self):
+        signal.signal(signal.SIGUSR1, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a late request to stop must not cut this short
+        if self.quits_iina:
+            self.quit_iina()
         self.stop_streamlink()
         if self.mpv:
             self.mpv.close()
@@ -605,6 +633,12 @@ def main():
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     player = Player(args)
+
+    def quit_all(*_):
+        player.quits_iina = True
+        sys.exit(0)
+
+    signal.signal(signal.SIGUSR1, quit_all)
     try:
         player.run()
     finally:

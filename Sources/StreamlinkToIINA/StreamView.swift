@@ -74,12 +74,12 @@ struct StreamView: View {
         VStack(alignment: .leading, spacing: 14) {
             content
             HStack {
-                if model.phase == .lookingUp || (model.phase == .starting && model.request != .best) {
+                if model.phase == .lookingUp || (model.phase == .starting && !model.isPicked && model.request != .best) {
                     Button(tr("Play Best Now", "Сразу в лучшем"), action: model.playBest)
                         .help(tr("Play the best quality", "Включить лучшее качество"))
                         .disabled(model.isOpening)
                 }
-                if model.phase == .starting && !model.isManual {
+                if model.phase == .starting && !model.isPicked && !model.isManual {
                     Button(tr("Choose Quality…", "Выбрать качество…"), action: model.chooseQuality)
                         .disabled(model.isOpening)
                 }
