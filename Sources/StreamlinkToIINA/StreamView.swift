@@ -34,15 +34,17 @@ struct StreamView: View {
                     .focused($fieldFocused)
                     .onAppear { fieldFocused = true }
                 HStack {
-                    Button(action: model.addFavorite) { Label(tr("Add to Favorites", "В избранное"), systemImage: "star") }
+                    Button(action: model.submit) { Label(tr("Play", "Смотреть"), systemImage: "play.fill") }
+                        .keyboardShortcut(model.canAdd ? nil : .defaultAction)
                         .disabled(model.text.isEmpty || model.isSearching)
                     if model.isSearching { ProgressView().controlSize(.small) }
                     Spacer()
                     Button(tr("Cancel", "Отмена"), action: favorites.isEmpty ? close : model.closeField)
                         .keyboardShortcut(.cancelAction)
-                    Button(tr("Continue", "Продолжить"), action: model.submit)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(model.text.isEmpty || model.isSearching)
+                    // Return adds: a favorite added by mistake is easier to undo than a stream started by mistake.
+                    Button(action: model.addFavorite) { Label(tr("Add to Favorites", "В избранное"), systemImage: "star") }
+                        .keyboardShortcut(model.canAdd ? .defaultAction : nil)
+                        .disabled(!model.canAdd || model.isSearching)
                 }
             } else {
                 HStack {

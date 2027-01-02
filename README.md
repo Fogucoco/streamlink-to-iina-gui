@@ -59,7 +59,7 @@ Best with [IINA Stream Chat](https://github.com/Fogucoco/iina-stream-chat), whic
 
 **From your favorites:** open the app and click a live channel.
 
-**By hand:** open the app, click **+** and paste a link or type the name of a Twitch or Kick channel. The app opens the site where the channel is live, and asks if it is live on both.
+**By hand:** open the app, click **+**, paste a link or type the name of a Twitch or Kick channel, and click **Play**. The app opens the site where the channel is live, and asks if it is live on both.
 
 ### Quality
 
@@ -71,7 +71,7 @@ After the installation, you pick from the list of qualities for every stream. To
 
 ### Favorites
 
-To add a channel, click **+**, type its name or paste its link, and click **Add to Favorites**. The app looks for a name on both Twitch and Kick, and asks if it finds it on both. The star in the stream window adds the channel too.
+To add a channel, click **+**, type its name or paste its link, and press Return or click **Add to Favorites**. The app looks for a name on both Twitch and Kick, and asks if it finds it on both. The star in the stream window adds the channel too.
 
 To remove a channel, point at it and click the star.
 

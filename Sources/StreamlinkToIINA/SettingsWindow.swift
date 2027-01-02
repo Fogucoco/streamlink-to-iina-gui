@@ -46,10 +46,6 @@ struct SettingsView: View {
     var version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     var askToReset: () -> Void = {}
 
-    private func footerLink(_ url: URL, @ViewBuilder label: () -> some View) -> some View {
-        Link(destination: url) { HStack(spacing: 5, content: label) }.buttonStyle(.plain).help(url.absoluteString)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
@@ -92,20 +88,47 @@ struct SettingsView: View {
             }
             Divider()
             HStack(spacing: 16) {
-                footerLink(Self.project) { GitHubMark(); Text("Star") }
-                footerLink(Self.project.appendingPathComponent("issues/new/choose")) {
+                FooterLink(url: Self.project) { GitHubMark(); Text("Star") }
+                FooterLink(url: Self.project.appendingPathComponent("issues/new/choose")) {
                     Image(systemName: "ladybug")
                     Text(tr("Report a bug", "Сообщить об ошибке"))
                 }
                 Spacer()
-                Text("v" + version).textSelection(.enabled)
+                FooterLink(url: Self.project.appendingPathComponent("releases")) { Text("v" + version) }
+                    .accessibilityLabel(tr("Version \(version), all releases", "Версия \(version), все выпуски"))
             }
             .font(.callout)
-            .foregroundStyle(.secondary)
         }
         .padding(20)
         .frame(width: 400, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Gray, so that it doesn't draw attention, but the pointer shows that it is a link.
+private struct FooterLink<Label: View>: View {
+    let url: URL
+    @ViewBuilder let label: Label
+    @State private var isHovered = false
+
+    var body: some View {
+        Link(destination: url) { HStack(spacing: 5) { label }.contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .foregroundStyle(isHovered ? .primary : .secondary)
+            .linkPointer()
+            .onHover { isHovered = $0 }
+            .help(url.absoluteString)
+    }
+}
+
+private extension View {
+    /// The pointing hand, which plain links don't have.
+    @ViewBuilder func linkPointer() -> some View {
+        if #available(macOS 15, *) {
+            pointerStyle(.link)
+        } else {
+            onHover { $0 ? NSCursor.pointingHand.set() : NSCursor.arrow.set() }
+        }
     }
 }
 

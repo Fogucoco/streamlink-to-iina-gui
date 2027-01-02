@@ -90,6 +90,15 @@ final class StreamModel: ObservableObject {
         isFieldOpen = false
     }
 
+    /// Whether the field has a name or a channel, and not a link to something else.
+    var canAdd: Bool {
+        switch ChannelInput(text) {
+        case .name: return true
+        case .link(let link): return link.channel != nil
+        case nil: return false
+        }
+    }
+
     /// Adds the channel in the field to the favorites. Being live doesn't matter.
     func addFavorite() {
         guard phase == .input, !isSearching else { return }
