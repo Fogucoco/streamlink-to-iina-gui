@@ -151,7 +151,8 @@ final class FailureTests: XCTestCase {
     func testEveryTextHasTwoLanguages() {
         let all: [Failure] = [.offline, .unsupportedSite, .qualityGone, .streamlink(""), .streamlinkMissing, .ffmpegMissing,
                               .pythonMissing, .iinaMissing, .iinaDidNotStart, .browserAccessDenied(browser: "Safari"),
-                              .unsupportedBrowser(nil), .noLink(browser: "Safari"), .notWebLink, .streamEnded, .connectionLost]
+                              .unsupportedBrowser(nil), .noLink(browser: "Safari"), .notWebLink, .notChannel, .channelNotFound("a"),
+                              .streamEnded, .connectionLost]
         defer { Language.current = .en }
         for failure in all {
             Language.current = .en
