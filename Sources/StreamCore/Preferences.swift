@@ -39,6 +39,11 @@ public struct Preferences {
         return Qualities.preselected(from: available, last: wanted == "best" ? nil : wanted, otherwise: missingQuality)
     }
 
+    /// Everything here goes back to how it was after the installation.
+    public func reset() {
+        for key in ["defaultQuality", "missingQuality", "lastQuality", "showsChatTip"] { defaults.removeObject(forKey: key) }
+    }
+
     /// Remembers a quality that was picked by hand. With a fixed quality, it counts for that stream only.
     /// A preselected one doesn't count: one stream with low qualities would lower the choice for good.
     public func picked(_ quality: String, preselected: String?) {

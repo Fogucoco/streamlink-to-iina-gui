@@ -74,8 +74,6 @@ public struct Tools: Equatable {
 public enum ChatPlugin {
     public static let identifier = "app.iina-stream-chat"
     public static let page = URL(string: "https://github.com/Fogucoco/iina-stream-chat")!
-    public static let download = URL(string:
-        "https://github.com/Fogucoco/iina-stream-chat/releases/latest/download/iina-stream-chat.iinaplgz")!
     public static let defaultFolder = NSHomeDirectory()
         + "/Library/Application Support/com.colliderli.iina/plugins"
 

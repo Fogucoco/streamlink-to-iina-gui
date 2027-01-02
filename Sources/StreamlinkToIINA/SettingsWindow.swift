@@ -27,6 +27,13 @@ final class SettingsModel: ObservableObject {
         showsChatTip = settings.showsChatTip
     }
 
+    func reset() {
+        settings.reset()
+        fixedQuality = settings.fixedQuality
+        missingQuality = settings.missingQuality
+        showsChatTip = settings.showsChatTip
+    }
+
     /// The message can also be turned off in the stream window.
     func refresh() {
         if showsChatTip != settings.showsChatTip { showsChatTip = settings.showsChatTip }
@@ -36,6 +43,12 @@ final class SettingsModel: ObservableObject {
 struct SettingsView: View {
     static let project = URL(string: "https://github.com/Fogucoco/streamlink-to-iina-gui")!
     @ObservedObject var model: SettingsModel
+    var version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    var askToReset: () -> Void = {}
+
+    private func footerLink(_ url: URL, @ViewBuilder label: () -> some View) -> some View {
+        Link(destination: url) { HStack(spacing: 5, content: label) }.buttonStyle(.plain).help(url.absoluteString)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -61,14 +74,34 @@ struct SettingsView: View {
             .labelsHidden()
             .fixedSize()
             Divider()
-            Toggle(tr("Recommend the chat plugin", "Предлагать плагин чата"), isOn: $model.showsChatTip)
-                .help(tr("“Chat beside the video” in the stream window, while iina-stream-chat is not installed",
-                         "«Чат рядом с видео» в окне стрима, пока iina-stream-chat не установлен"))
+            HStack(spacing: 6) {
+                Toggle(tr("Recommend the IINA Stream Chat plugin", "Предлагать плагин IINA Stream Chat"), isOn: $model.showsChatTip)
+                    .labelsHidden()
+                // Not in the toggle's label, where a click on the link would switch the toggle.
+                Text(LocalizedStringKey(tr("Recommend the [IINA Stream Chat](\(ChatPlugin.page)) plugin",
+                                           "Предлагать плагин [IINA Stream Chat](\(ChatPlugin.page))")))
+                    .accessibilityHidden(true)
+            }
+            .help(tr("“Chat beside the video”, while the plugin is not installed", "«Чат рядом с видео», пока плагин не установлен"))
             Toggle(tr("Update automatically", "Обновлять автоматически"), isOn: $model.updatesAutomatically)
                 .help(tr("Checks once a day and installs updates when the app quits",
                          "Проверяет раз в день и устанавливает обновления при выходе из приложения"))
             Divider()
-            Link("GitHub", destination: Self.project).help(Self.project.absoluteString)
+            Button(action: askToReset) {
+                Text(tr("Reset Settings…", "Сбросить настройки…")).frame(maxWidth: .infinity)
+            }
+            Divider()
+            HStack(spacing: 16) {
+                footerLink(Self.project) { GitHubMark(); Text("Star") }
+                footerLink(Self.project.appendingPathComponent("issues/new/choose")) {
+                    Image(systemName: "ladybug")
+                    Text(tr("Report a bug", "Сообщить об ошибке"))
+                }
+                Spacer()
+                Text("v" + version).textSelection(.enabled)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
         .padding(20)
         .frame(width: 400, alignment: .leading)
@@ -80,6 +113,7 @@ struct SettingsView: View {
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     let model: SettingsModel
     var onClosed: (() -> Void)?
+    var onResetOrder: () -> Void = {}
 
     init(model: SettingsModel) {
         self.model = model
@@ -90,7 +124,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         super.init(window: window)
         window.delegate = self
-        let hosting = NSHostingController(rootView: SettingsView(model: model))
+        let hosting = NSHostingController(rootView: SettingsView(model: model, askToReset: { [weak self] in self?.askToReset() }))
         hosting.sizingOptions = [.preferredContentSize]
         window.contentViewController = hosting
     }
@@ -105,6 +139,33 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func askToReset() {
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = Self.makeResetAlert()
+        alert.beginSheetModal(for: window) { [self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            LogStore.shared.write("settings: reset")
+            model.reset()
+            if alert.suppressionButton?.state == .on { onResetOrder() }
+        }
+    }
+
+    static func makeResetAlert() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = tr("Reset settings?", "Сбросить настройки?")
+        alert.informativeText = tr(
+            "Quality and the plugin recommendation go back to how they were after installation. Your favorite channels stay.",
+            "Качество и рекомендация плагина станут такими, как после установки. Каналы в избранном останутся.")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = tr("Also reset the order of favorites", "Сбросить и порядок каналов в избранном")
+        alert.suppressionButton?.state = .on
+        let reset = alert.addButton(withTitle: tr("Reset", "Сбросить"))
+        reset.hasDestructiveAction = true
+        reset.keyEquivalent = ""
+        alert.addButton(withTitle: tr("Cancel", "Отмена")).keyEquivalent = "\r"
+        return alert
     }
 
     func windowWillClose(_ notification: Notification) {
