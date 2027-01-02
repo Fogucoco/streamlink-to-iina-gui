@@ -135,6 +135,15 @@ public enum Failure: Error, Equatable {
         }
     }
 
+    /// One line under the field, for what the user can correct there. nil: it needs a dialog.
+    public var hint: String? {
+        switch self {
+        case .channelNotFound(let name): return tr("There is no “\(name)” on Twitch or Kick", "Канала «\(name)» нет ни на Twitch, ни на Kick")
+        case .channelNotLive, .notWebLink, .notChannel: return title
+        default: return nil
+        }
+    }
+
     private static func install(_ command: String) -> String {
         tr("Install it with Homebrew. Run this in Terminal:\n\n\(command)",
            "Установите через Homebrew. Выполните в Терминале:\n\n\(command)")

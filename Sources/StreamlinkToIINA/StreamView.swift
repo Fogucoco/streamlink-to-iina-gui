@@ -6,6 +6,7 @@ struct StreamView: View {
     @ObservedObject var favorites: FavoritesModel
     let close: () -> Void
     @FocusState private var fieldFocused: Bool
+    @FocusState private var listFocused: Bool
 
     init(model: StreamModel, close: @escaping () -> Void) {
         self.model = model
@@ -33,6 +34,14 @@ struct StreamView: View {
                     .textFieldStyle(.roundedBorder)
                     .focused($fieldFocused)
                     .onAppear { fieldFocused = true }
+                if let hint = model.hint {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Text(hint).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.callout)
+                    .padding(.top, -4)
+                }
                 HStack {
                     Button(action: model.submit) { Label(tr("Play", "Смотреть"), systemImage: "play.fill") }
                         .keyboardShortcut(model.canAdd ? nil : .defaultAction)
@@ -71,17 +80,15 @@ struct StreamView: View {
     // MARK: One stream
 
     private var stream: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             content
             HStack {
-                if model.phase == .lookingUp || (model.phase == .starting && !model.isPicked && model.request != .best) {
+                if model.phase == .lookingUp || (canChange && model.request != .best) {
                     Button(tr("Play Best Now", "Сразу в лучшем"), action: model.playBest)
                         .help(tr("Play the best quality", "Включить лучшее качество"))
-                        .disabled(model.isOpening)
                 }
-                if model.phase == .starting && !model.isPicked && !model.isManual {
+                if canChange && !model.isManual {
                     Button(tr("Choose Quality…", "Выбрать качество…"), action: model.chooseQuality)
-                        .disabled(model.isOpening)
                 }
                 if model.phase == .choosing && !model.isTyped && model.showsChatTip {
                     PluginTip(isNarrow: true, isLeaving: model.isChatTipLeaving, hide: model.hideChatTip)
@@ -95,31 +102,43 @@ struct StreamView: View {
                         .disabled(model.selection == nil)
                 }
             }
+            .frame(height: 22)      // with or without the recommendation
         }
     }
 
+    /// Whether another quality can still be offered: none was picked from the list, and IINA is not opening yet.
+    private var canChange: Bool { model.phase == .starting && !model.isPicked && !model.isOpening }
+
+    /// The list and the steps are equally high, so that the buttons don't move.
+    private static let cardHeight: CGFloat = 184
+
     @ViewBuilder private var content: some View {
-        HStack(alignment: .top) {
-            // Always two lines high: the title changes when the qualities arrive, and the buttons must not move.
-            Text(model.title).font(.headline).lineLimit(2, reservesSpace: true).truncationMode(.tail)
-            Spacer()
+        CaptionView(caption: model.caption) {
             if let channel = model.link?.channel {
-                HStack(spacing: 8) {
-                    SiteName(platform: channel.platform, isLive: true)
-                    StarButton(isOn: favorites.contains(channel)) { favorites.toggle(channel) }
-                }
+                StarButton(isOn: favorites.contains(channel)) { favorites.toggle(channel) }
             }
         }
-        if model.phase == .choosing {
-            qualityList
-        } else {
-            loading
+        Card {
+            if model.phase == .choosing {
+                qualityList
+            } else {
+                qualityStep
+                RowDivider()
+                loadingStep
+                RowDivider()
+                StepRow(state: model.isOpening ? .busy : .next, text: tr("Opening IINA", "Запуск IINA"))
+            }
         }
+        .frame(height: Self.cardHeight)
     }
 
     private var qualityList: some View {
         List(model.qualities, id: \.name, selection: $model.selection) { quality in
-            Text(quality.label)
+            HStack(spacing: 8) {
+                Text(quality.isAudio ? quality.label : quality.parts.name)
+                if let fps = quality.parts.fps { Text(fps).font(.callout).opacity(0.65) }
+            }
+            .accessibilityElement(children: .combine)
         }
         // The primary action is a double-click.
         .contextMenu(forSelectionType: String.self) { _ in } primaryAction: { names in
@@ -127,51 +146,40 @@ struct StreamView: View {
             model.selection = name
             model.playSelection()
         }
-        .listStyle(.bordered(alternatesRowBackgrounds: false))
-        .frame(height: 180)
+        .listStyle(.inset)
+        .environment(\.defaultMinListRowHeight, 28)
+        .focused($listFocused)
+        .onAppear { listFocused = true }
         .accessibilityLabel(tr("Quality", "Качество"))
     }
 
-    private var loading: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text(loadingText).foregroundStyle(.secondary)
-            if model.phase == .starting, model.link?.channel?.platform == .twitch {
-                Text(tr("If Twitch starts with ads, this can take up to half a minute.",
-                        "Если Twitch начинает с рекламы, это может занять до полуминуты."))
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 180)
-    }
-
     /// Names a quality only when it is certain: the stream may not have the wanted one.
-    private var startingText: String {
-        let wanted = Quality(model.request.name)
-        guard let found = model.found else {
-            if model.request == .best { return tr("Starting in the best quality…", "Запускаю в лучшем качестве…") }
-            if !model.request.hasReplacement { return Self.starting(wanted) }
-            return wanted.isAudio ? tr("Looking for the sound without video…", "Ищу звук без видео…")
-                : tr("Looking for \(wanted.label)…", "Ищу \(wanted.label)…")
-        }
-        if model.request == .best || found.satisfies(wanted) { return Self.starting(found) }
-        return wanted.isAudio ? tr("No audio only here, starting in \(found.label)…", "Отдельного звука нет, запускаю в \(found.label)…")
-            : tr("No \(wanted.label) here, starting in \(found.label)…", "\(wanted.label) нет, запускаю в \(found.label)…")
-    }
-
-    private static func starting(_ quality: Quality) -> String {
-        quality.isAudio ? tr("Starting without video…", "Запускаю без видео…")
-            : tr("Starting in \(quality.label)…", "Запускаю в \(quality.label)…")
-    }
-
-    private var loadingText: String {
+    private var qualityStep: StepRow {
         switch model.phase {
-        case .readingTab: return tr("Reading the link from the browser…", "Беру ссылку из браузера…")
-        case .starting:
-            return startingText
-        default: return tr("Getting the qualities…", "Получаю список качеств…")
+        case .readingTab: return StepRow(state: .busy, text: tr("Reading the link from the browser", "Беру ссылку из браузера"))
+        case .starting: break
+        default: return StepRow(state: .busy, text: tr("Getting the qualities", "Получаю список качеств"))
         }
+        let wanted = Quality(model.request.name)
+        if let found = model.found {
+            let isOther = model.request != .best && !found.satisfies(wanted)
+            return StepRow(state: .done, text: found.label, detail: !isOther ? nil : wanted.isAudio
+                ? tr("This stream has no separate sound", "У этого стрима нет отдельного звука")
+                : tr("This stream has no \(wanted.label)", "У этого стрима нет \(wanted.label)"))
+        }
+        if model.isPicked { return StepRow(state: .done, text: wanted.label) }
+        if model.request == .best { return StepRow(state: .busy, text: tr("Looking for the best quality", "Ищу лучшее качество")) }
+        return StepRow(state: .busy, text: wanted.isAudio ? tr("Looking for the sound without video", "Ищу звук без видео")
+            : tr("Looking for \(wanted.label)", "Ищу \(wanted.label)"))
+    }
+
+    private var loadingStep: StepRow {
+        if model.isLoaded || model.isOpening { return StepRow(state: .done, text: tr("The stream is loaded", "Стрим загружен")) }
+        guard model.phase == .starting, model.found != nil || model.isPicked else {
+            return StepRow(state: .next, text: tr("Loading the stream", "Загрузка стрима"))
+        }
+        return StepRow(state: .busy, text: tr("Loading the stream", "Загрузка стрима"), detail: model.link?.channel?.platform != .twitch ? nil
+            : tr("Ads on Twitch can take up to half a minute", "Реклама на Twitch может занять до полуминуты"))
     }
 }
 

@@ -48,6 +48,7 @@ enum Drawing {
     static func writeInterface(to folder: String) throws {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         let qualities = ["1080p60", "720p60", "480p", "360p", "160p", "audio_only", "best", "worst"]
+        let fox = "https://www.twitch.tv/north_fox", other = "https://kick.com/other"
         let longTitle = "some_channel – A stream title that is so long that it needs a second line in the window"
         // Its own storage, so that the user's settings stay as they are.
         let suite = "app.streamlink-to-iina.pictures"
@@ -69,20 +70,23 @@ enum Drawing {
                 stream.preview(.input, tip: tip, leaving: leaving, field: field)
                 try save(StreamView(model: stream, close: {}), to: "\(folder)/\(name)-\(suffix).png")
             }
+            let wrong = StreamModel(typed: true, favorites: favorites)
+            wrong.preview(.input, field: "nort_fox", hint: Failure.channelNotFound("nort_fox").hint)
+            try save(StreamView(model: wrong, close: {}), to: "\(folder)/favorites-wrong-\(suffix).png")
             for (name, setUp) in [
-                ("loading", { $0.preview(.lookingUp, title: "some_channel", tip: true) }),
-                ("choosing", { $0.preview(.choosing, title: "some_channel – A long stream title", qualities: qualities, tip: true) }),
-                ("choosing-leaving", { $0.preview(.choosing, title: "some_channel", qualities: qualities, tip: true, leaving: true) }),
-                ("loading-long", { $0.preview(.lookingUp, title: longTitle) }),
-                ("choosing-long", { $0.preview(.choosing, title: longTitle, qualities: qualities) }),
-                ("choosing-short", { $0.preview(.choosing, title: "some_channel", qualities: qualities) }),
-                ("choosing-favorite", { $0.preview(.choosing, title: longTitle, qualities: qualities, link: "https://www.twitch.tv/north_fox") }),
-                ("choosing-channel", { $0.preview(.choosing, title: "other", qualities: qualities, link: "https://kick.com/other") }),
-                ("starting", { $0.preview(.starting, title: "some_channel") }),
-                ("starting-fixed", { $0.preview(.starting, title: longTitle, link: "https://www.twitch.tv/north_fox", quality: "1080p") }),
-                ("starting-found", { $0.preview(.starting, title: "some_channel", quality: "720p", found: "720p60") }),
-                ("starting-other", { $0.preview(.starting, title: "some_channel", quality: "160p", found: "1080p60") }),
-                ("starting-picked", { $0.preview(.starting, title: "some_channel", quality: "480p30", picked: true) }),
+                ("reading", { $0.preview(.readingTab, title: "Safari") }),
+                ("loading", { $0.preview(.lookingUp, title: "north_fox", link: fox) }),
+                ("loading-page", { $0.preview(.lookingUp, title: longTitle, link: "https://www.youtube.com/watch?v=x") }),
+                ("choosing", { $0.preview(.choosing, qualities: qualities, tip: true, link: fox) }),
+                ("choosing-leaving", { $0.preview(.choosing, qualities: qualities, tip: true, leaving: true, link: fox) }),
+                ("choosing-other", { $0.preview(.choosing, qualities: qualities, link: other) }),
+                ("starting", { $0.preview(.starting, link: fox) }),
+                ("starting-fixed", { $0.preview(.starting, link: fox, quality: "720p") }),
+                ("starting-found", { $0.preview(.starting, link: fox, quality: "720p", found: "720p60") }),
+                ("starting-replaced", { $0.preview(.starting, link: fox, quality: "160p", found: "1080p60") }),
+                ("starting-picked", { $0.preview(.starting, link: fox, quality: "480p30", picked: true) }),
+                ("starting-loaded", { $0.preview(.starting, link: fox, quality: "720p", found: "720p60", loaded: true) }),
+                ("starting-opening", { $0.preview(.starting, link: fox, quality: "720p", found: "720p60", loaded: true, opening: true) }),
             ] as [(String, (StreamModel) -> Void)] {
                 let model = StreamModel(typed: false, favorites: favorites)     // as from the Services menu
                 setUp(model)
@@ -114,35 +118,33 @@ enum Drawing {
                 try save(DependencyView(model: model, proceed: {}), to: "\(folder)/\(name)-\(suffix).png")
             }
             for (name, failure) in sampleFailures {
-                try save(Dialog.makeAlert(failure), to: "\(folder)/error-\(name)-\(suffix).png")
-            }
-            for (name, failure) in [("ended", .streamEnded), ("lost", .connectionLost)] as [(String, Failure)] {
-                try save(Dialog.makeAlert(failure, context: "some_channel", offersWaiting: true), to: "\(folder)/\(name)-\(suffix).png")
+                try save(ErrorView(failure: failure, close: {}), to: "\(folder)/error-\(name)-\(suffix).png")
             }
             let twitch = sampleChannels[0], kick = ChannelInfo(channel: sampleChannels[3].channel, name: "north_fox", status: sampleChannels[1].status)
             let silent = ChannelInfo(channel: kick.channel, status: .unknown)
-            for (name, choice) in [
-                ("favorite", .favorite("north_fox", [twitch, kick])), ("open", .open("north_fox", [twitch, kick])),
-                ("favorite-silent", .favoriteBlindly("north_fox", [twitch, silent], silent: [silent])),
-                ("open-silent", .openBlindly("north_fox", [twitch, silent], silent: [silent])),
-            ] as [(String, ChannelChoice)] {
-                try save(choice.makeAlert(), to: "\(folder)/choice-\(name)-\(suffix).png")
+            for (name, purpose) in [("favorite", .favorite), ("open", .open)] as [(String, ChannelChoice.Purpose)] {
+                try save(ChoiceView(choice: .init(purpose: purpose, name: "north_fox", channels: [twitch, kick]), answer: { _ in }),
+                         to: "\(folder)/choice-\(name)-\(suffix).png")
+                try save(ChoiceView(choice: .init(purpose: purpose, name: "north_fox", channels: [twitch, silent], silent: [silent]), answer: { _ in }),
+                         to: "\(folder)/choice-\(name)-silent-\(suffix).png")
             }
-            try save(SettingsWindowController.makeResetAlert(), to: "\(folder)/reset-\(suffix).png")
+            try save(ResetView(answer: { _ in }), to: "\(folder)/reset-\(suffix).png")
+            let link = StreamLink(fox)!, caption = favorites.caption(link, title: "")
             for (name, trouble) in [
                 ("trouble-nodata", .noData), ("trouble-connecting", .connecting(attempt: 3, total: 8)),
                 ("trouble-retry", .retry(attempt: 4, total: 8, seconds: 10)),
             ] as [(String, PlayerSession.Trouble)] {
-                let model = TroubleModel(title: "some_channel")
+                let model = TroubleModel(caption: caption)
                 model.update(trouble)
                 try save(TroubleView(model: model, close: {}), to: "\(folder)/\(name)-\(suffix).png")
                 model.stop()
             }
             for (name, phase, seconds, canTry) in [
+                ("wait-ended", .ended(.streamEnded), 0, false), ("wait-lost", .ended(.connectionLost), 0, false),
                 ("wait-checking", .checking, 0, false), ("wait-paused", .paused(.offline), 12, true),
-                ("wait-limited", .paused(.rateLimited), 118, false), ("wait-gaveup", .gaveUp, 0, false),
+                ("wait-failed", .paused(.connectionFailed), 12, true), ("wait-limited", .paused(.rateLimited), 118, false), ("wait-gaveup", .gaveUp, 0, false),
             ] as [(String, WaitModel.Phase, Int, Bool)] {
-                let model = WaitModel(link: StreamLink("https://www.twitch.tv/some_channel")!, title: "some_channel")
+                let model = WaitModel(link: link, caption: caption, failure: .streamEnded)
                 model.preview(phase, secondsLeft: seconds, canTryNow: canTry)
                 try save(WaitView(model: model, close: {}), to: "\(folder)/\(name)-\(suffix).png")
             }
@@ -153,9 +155,6 @@ enum Drawing {
         ("offline", .offline), ("protected", .protectedVideo), ("site", .unsupportedSite), ("quality", .qualityGone),
         ("streamlink", .streamlink("Unable to open URL: https://example.com (Read timed out)")), ("iina", .iinaDidNotStart),
         ("access", .browserAccessDenied(browser: "Safari")), ("browser", .unsupportedBrowser("Firefox")), ("no-link", .noLink(browser: "Safari")),
-        ("not-link", .notWebLink), ("not-channel", .notChannel), ("not-found", .channelNotFound("north_fox")),
-        ("not-live", .channelNotLive(NameSearch(name: "north_fox", twitch: ChannelInfo(channel: Channel(.twitch, "north_fox")!, status: .offline),
-                                                kick: ChannelInfo(channel: Channel(.kick, "north_fox")!, status: .missing)))),
         ("unexpected", .unexpected("The player script stopped (code 1).")),
     ]
 
@@ -184,13 +183,6 @@ enum Drawing {
         window.setContentSize(view.fittingSize)
         view.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        try write(view, to: path)
-    }
-
-    private static func save(_ alert: NSAlert, to path: String) throws {
-        alert.layout()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        guard let view = alert.window.contentView else { return }
         try write(view, to: path)
     }
 

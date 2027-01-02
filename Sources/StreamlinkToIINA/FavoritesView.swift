@@ -148,7 +148,7 @@ struct SiteName: View {
     }
 }
 
-private struct StatusText: View {
+struct StatusText: View {
     let status: ChannelInfo.Status?
     let now: Date
     @Environment(\.colorScheme) private var scheme
@@ -186,21 +186,5 @@ private struct StatusText: View {
 
     private var red: Color {
         scheme == .dark ? Color(red: 0.839, green: 0.439, blue: 0.416) : Color(red: 0.722, green: 0.259, blue: 0.235)
-    }
-}
-
-private struct Avatar: View {
-    let url: URL?
-
-    var body: some View {
-        AsyncImage(url: url) { image in
-            image.resizable().scaledToFill()
-        } placeholder: {
-            Image(systemName: "person.fill").font(.system(size: 18)).foregroundStyle(.white)
-                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.gray)
-        }
-        .frame(width: 40, height: 40)
-        .clipShape(Circle())
-        .accessibilityHidden(true)
     }
 }
