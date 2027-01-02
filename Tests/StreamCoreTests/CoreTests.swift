@@ -40,6 +40,13 @@ final class QualityTests: XCTestCase {
         XCTAssertTrue(Quality("160p").isSame(as: Quality("160p30")))
         XCTAssertTrue(Quality("160p30").isSame(as: Quality("160p")))
         XCTAssertFalse(Quality("720p").isSame(as: Quality("720p60")))
+        for name in Preferences.qualities where name.hasSuffix("p") {
+            for otherwise in MissingQuality.allCases {
+                let available = Qualities.sorted(["4320p60", name + "30", "audio_only"])
+                XCTAssertEqual(Qualities.preselected(from: available, last: name, otherwise: otherwise)?.name, name + "30")
+                XCTAssertTrue(QualityRequest(name, otherwise: otherwise).streams.hasPrefix("\(name),\(name)30"), name)
+            }
+        }
         XCTAssertFalse(Quality("audio_only").isSame(as: Quality("live")))
         XCTAssertEqual(["160p30", "160p", "720p60", "audio_only"].map { Quality($0).shortName }, ["160p", "160p", "720p60", "audio_only"])
     }

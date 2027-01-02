@@ -51,12 +51,21 @@ struct StreamView: View {
                     PlusButton(action: model.openField)
                         // Escape closes the window, as it did with the field.
                         .background(Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true))
-                    if model.showsChatTip { PluginTip(isLeaving: model.isChatTipLeaving, hide: model.hideChatTip) }
+                    tipAndSettings
                 }
             }
-            // Without favorites the field is always there, so the recommendation gets a line of its own.
-            if favorites.isEmpty && model.showsChatTip { PluginTip(isLeaving: model.isChatTipLeaving, hide: model.hideChatTip) }
+            // Without favorites the field is always there, so these get a line of their own.
+            if favorites.isEmpty { HStack { tipAndSettings } }
         }
+    }
+
+    @ViewBuilder private var tipAndSettings: some View {
+        if model.showsChatTip {
+            PluginTip(isLeaving: model.isChatTipLeaving, hide: model.hideChatTip)
+        } else {
+            Spacer(minLength: 0)
+        }
+        SettingsButton()
     }
 
     // MARK: One stream
@@ -205,6 +214,23 @@ private struct StarButton: View {
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+private struct SettingsButton: View {
+    @State private var isHovered = false
+
+    var body: some View {
+        Button { NSApp.sendAction(#selector(AppDelegate.openSettings(_:)), to: nil, from: nil) } label: {
+            Image(systemName: "gearshape").font(.system(size: 15)).foregroundStyle(isHovered ? .primary : .secondary)
+                .frame(width: 28, height: 28)
+                .background(Color.primary.opacity(isHovered ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(tr("Settings (⌘,)", "Настройки (⌘,)"))
+        .accessibilityLabel(tr("Settings", "Настройки"))
     }
 }
 

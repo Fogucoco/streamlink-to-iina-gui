@@ -26,7 +26,7 @@ struct PluginTip: View {
         HStack(spacing: 7) {
             Image(systemName: "checkmark").font(.system(size: 11, weight: .medium))
             Text(isNarrow ? tr("Won’t appear again", "Больше не появится")
-                 : tr("Won’t appear again. Settings can bring it back.", "Больше не появится. Вернуть – в настройках."))
+                 : tr("Won’t appear again. Undo it in Settings.", "Скрыто навсегда. Вернуть – в настройках."))
                 .lineLimit(1).minimumScaleFactor(0.9)
             Spacer(minLength: 0)
         }

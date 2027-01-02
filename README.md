@@ -85,7 +85,7 @@ After playback starts, the app has no window and no icon. It quits by itself whe
 
 ## Settings
 
-Choose **Streamlink to IINA > Settings…** (⌘,) while a window of the app is open.
+Click the gear under your favorites, or choose **Streamlink to IINA > Settings…** (⌘,) while a window of the app is open.
 
 - **Default quality:** with **Manual**, the app shows the list of qualities for every stream, with your last choice selected. With any other setting, streams start at once in that quality, and picking another one counts for that stream only.
 - **If not available:** (not for **Manual** and **Best**) what to do if a stream doesn't have that quality: play the next lower, the next higher or the best one, or show the list.
