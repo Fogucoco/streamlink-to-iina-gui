@@ -56,19 +56,19 @@ struct SettingsView: View {
                 GridRow {
                     Text(tr("Default quality:", "Качество:")).gridColumnAlignment(.trailing)
                     Picker(tr("Default quality", "Качество"), selection: $model.fixedQuality) {
-                        Text(tr("Automatic", "Автоматически")).tag(String?.none)
+                        Text(tr("Manual", "Вручную")).tag(String?.none)
                         Divider()
                         ForEach(Preferences.qualities, id: \.self) { Text(Quality($0).label).tag(String?.some($0)) }
                     }
-                    .help(tr("Automatic: the quality you picked last, or the best one",
-                             "Автоматически: то, которое вы выбрали в прошлый раз, или лучшее"))
+                    .help(tr("Manual: you pick from the list of qualities for every stream",
+                             "Вручную: для каждой трансляции вы выбираете из списка качеств"))
                 }
                 GridRow {
                     Text(tr("If not available:", "Если его нет:"))
                     Picker(tr("If not available", "Если его нет"), selection: $model.missingQuality) {
                         ForEach(MissingQuality.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
-                    .disabled(model.fixedQuality == "best")
+                    .disabled(model.fixedQuality == nil || model.fixedQuality == "best")
                 }
             }
             .labelsHidden()

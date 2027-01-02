@@ -10,7 +10,7 @@ public struct Preferences {
     public static let qualities = ["best", "2160p60", "2160p", "1440p60", "1440p", "1080p60", "1080p", "720p60", "720p", "480p", "360p", "160p",
                                    "audio_only"]
 
-    /// nil: the quality picked last.
+    /// nil: "Manual", the user picks a quality for every stream.
     public var fixedQuality: String? {
         get { defaults.string(forKey: "defaultQuality").flatMap { Self.qualities.contains($0) ? $0 : nil } }
         nonmutating set { defaults.set(newValue, forKey: "defaultQuality") }
@@ -30,8 +30,8 @@ public struct Preferences {
         nonmutating set { defaults.set(newValue, forKey: "showsChatTip") }
     }
 
-    /// What to start a stream with.
-    public var request: QualityRequest { QualityRequest(fixedQuality ?? lastQuality ?? "best", otherwise: missingQuality) }
+    /// What to start a stream with. nil: show the list first.
+    public var request: QualityRequest? { fixedQuality.map { QualityRequest($0, otherwise: missingQuality) } }
 
     /// The quality to preselect in `available`, which must be sorted from best to worst.
     public func preselected(from available: [Quality]) -> Quality? {

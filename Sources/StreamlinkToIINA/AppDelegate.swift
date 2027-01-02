@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updates.onFailure = { [weak self] message in
             self?.showDialog(.unexpected(message))
             // The stream may have been stopped for the restart.
-            if let stream = InterruptedStream.take() { self?.windows.last?.model.open(stream.link, title: stream.title) }
+            if let stream = InterruptedStream.take() { self?.windows.last?.model.open(stream.link, title: stream.title, quality: stream.quality) }
         }
         favorites.isShown = { [weak self] in self?.windows.contains { $0.model.phase == .input } == true }
         updates.onFinished = { [weak self] in self?.updatePresence() }
@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         DispatchQueue.main.asyncAfter(deadline: .now() + (isDefault ? 0.3 : 3)) { [weak self] in
             guard let self, !self.gotServiceRequest, !self.hasWindow, !Updates.isTest else { return }
             if let stream = InterruptedStream.take() {
-                self.whenReady { self.openWindow(typed: stream.isTyped).model.open(stream.link, title: stream.title) }
+                self.whenReady { self.openWindow(typed: stream.isTyped).model.open(stream.link, title: stream.title, quality: stream.quality) }
                 return
             }
             let arguments = CommandLine.arguments
@@ -243,6 +243,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 LogStore.shared.write("session \(files.id): \(event)")
                 let handled = onEvent(event)
                 switch event {
+                case .quality:
+                    break
                 case .ready:
                     self?.waiting[files.id]?.isReady = true
                     self?.openWaiting()
@@ -291,7 +293,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Keeps the stream for the new version and stops everything.
     private func prepareRelaunch(_ completion: @escaping @MainActor () -> Void) {
         if let model = windows.last(where: { $0.model.phase != .input && $0.model.link != nil })?.model, let link = model.link {
-            InterruptedStream(link: link, title: model.title, isTyped: model.isTyped).save()
+            InterruptedStream(link: link, title: model.title, isTyped: model.isTyped,
+                              quality: model.pickedQuality).save()
         }
         windows.forEach { $0.model.cancel() }
         waitUntilStopped(attempts: 50, completion)

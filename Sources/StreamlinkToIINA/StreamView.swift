@@ -68,7 +68,7 @@ struct StreamView: View {
                         .help(tr("Play the best quality", "Включить лучшее качество"))
                         .disabled(model.isOpening)
                 }
-                if model.phase == .starting {
+                if model.phase == .starting && !model.isManual {
                     Button(tr("Choose Quality…", "Выбрать качество…"), action: model.chooseQuality)
                         .disabled(model.isOpening)
                 }
@@ -135,20 +135,33 @@ struct StreamView: View {
         .frame(height: 180)
     }
 
+    /// Names a quality only when it is certain: the stream may not have the wanted one.
+    private var startingText: String {
+        let wanted = Quality(model.request.name)
+        guard let found = model.found else {
+            if model.request == .best { return tr("Starting in the best quality…", "Запускаю в лучшем качестве…") }
+            if !model.request.hasReplacement { return Self.starting(wanted) }
+            return wanted.isAudio ? tr("Looking for the sound without video…", "Ищу звук без видео…")
+                : tr("Looking for \(wanted.label)…", "Ищу \(wanted.label)…")
+        }
+        if model.request == .best || found.isSame(as: wanted) { return Self.starting(found) }
+        return wanted.isAudio ? tr("No audio only here, starting in \(found.label)…", "Отдельного звука нет, запускаю в \(found.label)…")
+            : tr("No \(wanted.label) here, starting in \(found.label)…", "\(wanted.label) нет, запускаю в \(found.label)…")
+    }
+
+    private static func starting(_ quality: Quality) -> String {
+        quality.isAudio ? tr("Starting without video…", "Запускаю без видео…")
+            : tr("Starting in \(quality.label)…", "Запускаю в \(quality.label)…")
+    }
+
     private var loadingText: String {
         switch model.phase {
         case .readingTab: return tr("Reading the link from the browser…", "Беру ссылку из браузера…")
         case .starting:
-            return model.request == .best ? tr("Starting in the best quality…", "Запускаю в лучшем качестве…")
-                : tr("Starting in \(model.request.label)…", "Запускаю в \(model.request.label)…")
+            return startingText
         default: return tr("Getting the qualities…", "Получаю список качеств…")
         }
     }
-}
-
-extension QualityRequest {
-    /// For "Starting in …".
-    var label: String { name == "audio_only" ? tr("audio only", "режиме «только звук»") : name }
 }
 
 extension MissingQuality {
@@ -167,9 +180,11 @@ extension Quality {
         switch name {
         case "audio_only": return tr("Audio only", "Только звук")
         case "best": return tr("Best", "Лучшее")
-        default: return name
+        default: return shortName
         }
     }
+
+    var isAudio: Bool { name.hasPrefix("audio") }
 }
 
 private struct StarButton: View {

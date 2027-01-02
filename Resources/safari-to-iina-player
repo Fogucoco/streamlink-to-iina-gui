@@ -26,6 +26,7 @@ Usage: safari-to-iina-player [--live] [--hold] --streamlink PATH --ffmpeg PATH -
   mpv's own log goes to --mpv-log.
 - IINA opens when the first data arrives, so a stream that can't start leaves no empty window.
 - The app reads events from stdout, one JSON object per line:
+    quality  streamlink has chosen the stream "name" and is connecting. Only before IINA opens
     ready    only with --hold: the first data is here. The script waits for a line on stdin: "open" goes
              on, "stop" or the end of stdin ends it. After a long wait the stream is loaded anew, so that
              it doesn't start in the past
@@ -80,6 +81,7 @@ NOISE = re.compile(r"\]\[debug\] (Reloading playlist|Adding segment|Writing segm
 
 OFFLINE = "No playable streams found"  # the site answered: nothing is live. Network errors differ.
 AD_BREAK = re.compile(r"Detected advertisement break of (\d+)")  # streamlink leaves the ads out
+OPENING = re.compile(r"\[cli\]\[info\] Opening stream: (\S+) \(")
 ERROR_LINE = re.compile(r"^error: |\[error\]")
 
 PROPS = ["time-pos", "pause", "speed", "paused-for-cache", "demuxer-cache-duration",
@@ -273,6 +275,9 @@ class Player:
             ad = AD_BREAK.search(line)
             if ad:
                 self.ad_until = time.monotonic() + int(ad[1])
+            opening = OPENING.search(line) if name == "streamlink" and not self.iina else None
+            if opening:
+                emit("quality", name=opening[1])
             if name == "streamlink" and ERROR_LINE.search(line):
                 self.last_error = line[:300]
 

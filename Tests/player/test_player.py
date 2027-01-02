@@ -45,6 +45,8 @@ if step[0] == "offline":
 if step[0] == "network":
     print("error: Unable to open URL: x", file=sys.stderr)
     sys.exit(1)
+if os.path.exists(d + "/opening"):
+    print("[cli][info] Opening stream: 160p30 (hls)", file=sys.stderr, flush=True); time.sleep(0.3)
 if step[0] == "ad":
     print("[plugins.twitch][info] Detected advertisement break of 30 seconds", file=sys.stderr, flush=True)
 if step[0] == "silent":
@@ -203,6 +205,15 @@ class PlayerTests(unittest.TestCase):
         s.write("close", "")
         self.assertEqual(self.names(s.finish()), ["ready", "started", "opened", "closed"])
         self.assert_nothing_left(s)
+
+    def test_tells_the_quality_until_iina_opens(self):
+        s = self.session("data 0.5,data 30", live=True, files=["opening"])
+        s.wait_for(lambda: len(s.runs("streamlink")) == 2, "a second run")
+        time.sleep(0.5)
+        s.write("close", "")
+        events = s.finish()
+        self.assertEqual(events[0], {"event": "quality", "name": "160p30"})
+        self.assertEqual(self.names(events).count("quality"), 1)
 
     def test_long_hold_loads_the_stream_anew(self):
         s = self.session("data 30", hold=True, env={"TEST_FRESH": "0.3"})
