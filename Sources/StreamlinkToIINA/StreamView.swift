@@ -155,7 +155,7 @@ struct StreamView: View {
             return wanted.isAudio ? tr("Looking for the sound without video…", "Ищу звук без видео…")
                 : tr("Looking for \(wanted.label)…", "Ищу \(wanted.label)…")
         }
-        if model.request == .best || found.isSame(as: wanted) { return Self.starting(found) }
+        if model.request == .best || found.satisfies(wanted) { return Self.starting(found) }
         return wanted.isAudio ? tr("No audio only here, starting in \(found.label)…", "Отдельного звука нет, запускаю в \(found.label)…")
             : tr("No \(wanted.label) here, starting in \(found.label)…", "\(wanted.label) нет, запускаю в \(found.label)…")
     }

@@ -6,9 +6,9 @@ public struct Preferences {
 
     public init(_ defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    /// The qualities offered as a fixed default, from best to worst.
-    public static let qualities = ["best", "2160p60", "2160p", "1440p60", "1440p", "1080p60", "1080p", "720p60", "720p", "480p", "360p", "160p",
-                                   "audio_only"]
+    /// The qualities offered as a fixed default, from best to worst. Without frame rates: most streams have only
+    /// one per height, so a choice between 720p and 720p60 would often miss.
+    public static let qualities = ["best", "2160p", "1440p", "1080p", "720p", "480p", "360p", "160p", "audio_only"]
 
     /// nil: "Manual", the user picks a quality for every stream.
     public var fixedQuality: String? {

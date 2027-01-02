@@ -20,7 +20,10 @@ final class QualityTests: XCTestCase {
         XCTAssertEqual(pick("360p", "1080p60", "720p60", "audio_only"), "720p60")
         XCTAssertEqual(pick("720p60", "1080p60", "480p"), "480p")
         XCTAssertEqual(pick("720p60", "1080p60", "720p", "480p"), "720p")
-        XCTAssertEqual(pick("720p", "1080p60", "720p60", "480p"), "480p")
+        XCTAssertEqual(pick("720p", "1080p60", "720p60", "480p"), "720p60")
+        XCTAssertEqual(pick("720p", "720p60", "720p30"), "720p60")
+        XCTAssertEqual(pick("720p30", "1080p60", "720p60", "720p30"), "720p30", "picked in the list")
+        XCTAssertEqual(pick("720p30", "1080p60", "720p60", "480p"), "720p60")
         XCTAssertEqual(pick("720p30", "1080p60", "720p", "480p"), "720p")
     }
 
@@ -42,9 +45,11 @@ final class QualityTests: XCTestCase {
         XCTAssertFalse(Quality("720p").isSame(as: Quality("720p60")))
         for name in Preferences.qualities where name.hasSuffix("p") {
             for otherwise in MissingQuality.allCases {
-                let available = Qualities.sorted(["4320p60", name + "30", "audio_only"])
-                XCTAssertEqual(Qualities.preselected(from: available, last: name, otherwise: otherwise)?.name, name + "30")
-                XCTAssertTrue(QualityRequest(name, otherwise: otherwise).streams.hasPrefix("\(name),\(name)30"), name)
+                for fps in ["60", "50", "30", ""] {
+                    let available = Qualities.sorted(["4320p60", name + fps, "audio_only"])
+                    XCTAssertEqual(Qualities.preselected(from: available, last: name, otherwise: otherwise)?.name, name + fps)
+                    XCTAssertTrue(QualityRequest(name, otherwise: otherwise).streams.split(separator: ",").contains("\(name)\(fps)"))
+                }
             }
         }
         XCTAssertFalse(Quality("audio_only").isSame(as: Quality("live")))
@@ -58,12 +63,11 @@ final class QualityTests: XCTestCase {
             XCTAssertEqual(request.streams, streams, line: line)
             XCTAssertEqual(request.options, excluded.map { ["--stream-sorting-excludes", $0] } ?? [], line: line)
         }
-        check("1080p60", .lower, "1080p60,best,worst-unfiltered", ">1080p60")
-        check("480p", .lower, "480p,480p30,best,worst-unfiltered", ">480p30")     // 480p30 is the same quality
-        check("480p30", .higher, "480p30,480p,worst,best-unfiltered", "<480p")
-        check("720p60", .best, "720p60,best")
-        check("720p60", .ask, "720p60")
-        check("160p", .ask, "160p,160p30")      // the settings say "160p", Twitch "160p30"
+        let names = "720p60,720p50,720p48,720p,720p30,720p25,720p24"
+        check("720p", .lower, names + ",best,worst-unfiltered", ">720p60")
+        check("720p", .higher, names + ",worst,best-unfiltered", "<720p")
+        check("720p", .best, names + ",best")
+        check("720p", .ask, names)
         check("audio_only", .lower, "audio_only,best")
         check("best", .higher, "best")
         XCTAssertEqual(QualityRequest("best", otherwise: .lower), .best)
@@ -100,7 +104,7 @@ final class SettingsTests: XCTestCase {
 
     func testFixedQuality() {
         settings.picked("480p", preselected: nil)
-        settings.fixedQuality = "720p60"
+        settings.fixedQuality = "720p"
         XCTAssertEqual(pick("1080p60", "720p60", "480p"), "720p60")
         XCTAssertEqual(pick("1080p60", "720p", "480p"), "720p")
         XCTAssertEqual(pick("1080p60", "900p"), "900p", "all are higher: the lowest")
@@ -124,9 +128,9 @@ final class SettingsTests: XCTestCase {
         XCTAssertNil(settings.request, "manual: the list comes first")
         settings.fixedQuality = "480p"
         XCTAssertEqual(settings.request, QualityRequest("480p", otherwise: .lower))
-        settings.fixedQuality = "1440p60"
+        settings.fixedQuality = "1440p"
         settings.missingQuality = .ask
-        XCTAssertEqual(settings.request, QualityRequest("1440p60", otherwise: .ask))
+        XCTAssertEqual(settings.request, QualityRequest("1440p", otherwise: .ask))
         XCTAssertEqual(settings.request?.hasReplacement, false)
     }
 
