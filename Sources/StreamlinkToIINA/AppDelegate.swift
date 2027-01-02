@@ -47,7 +47,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updates.isPlaying = { [weak self] in self.map { $0.sessions.count > $0.waiting.count } ?? false }
         updates.onAnswered = { [weak self] in self?.openWaiting() }
         updates.beforeRelaunch = { [weak self] in self?.prepareRelaunch($0) }
-        updates.onFailure = { [weak self] in self?.showDialog(.unexpected($0)) }
+        updates.onFailure = { [weak self] message in
+            self?.showDialog(.unexpected(message))
+            // The stream may have been stopped for the restart.
+            if let stream = InterruptedStream.take() { self?.windows.last?.model.open(stream.link, title: stream.title) }
+        }
         favorites.isShown = { [weak self] in self?.windows.contains { $0.model.phase == .input } == true }
         updates.onFinished = { [weak self] in self?.updatePresence() }
         // Not in a simulation (scripts/simulate.sh).
@@ -243,7 +247,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     self?.waiting[files.id]?.isReady = true
                     self?.openWaiting()
                 case .started:
-                    self?.waiting[files.id] = nil
                     if let channel = link.channel { self?.favorites.started(channel) }
                 case .opened(let pid):
                     self?.players[files.id] = pid
@@ -279,7 +282,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func openWaiting() {
         updates.show(waiting.max { $0.key < $1.key }?.value)
         guard !updates.isAsking else { return }
-        for (id, stream) in waiting where stream.isReady { sessions[id]?.open() }
+        for (id, stream) in waiting where stream.isReady {
+            waiting[id] = nil
+            sessions[id]?.open()
+        }
     }
 
     /// Keeps the stream for the new version and stops everything.
