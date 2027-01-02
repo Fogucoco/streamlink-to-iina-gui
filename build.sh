@@ -7,7 +7,7 @@ set -euo pipefail
 APP_NAME="Streamlink to IINA"
 EXEC_NAME="StreamlinkToIINA"
 BUNDLE_ID="app.streamlink-to-iina"
-VERSION="1.0.0"
+VERSION="1.1.0"
 MIN_MACOS="13.0"
 FEED_URL="https://github.com/Fogucoco/streamlink-to-iina-gui/releases/latest/download/appcast.xml"
 # Updates must be signed with the matching private key, which is in the maintainer's keychain.
