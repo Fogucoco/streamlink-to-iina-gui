@@ -208,6 +208,67 @@ final class WaitPlanTests: XCTestCase {
     }
 }
 
+final class HandoverTests: XCTestCase {
+    private enum Front { case app, player, other }
+
+    /// Plays a timeline of (from second, who is active, whether IINA has a window) in steps of 50 ms.
+    private func run(_ timeline: [(Double, Front, Bool)]) -> (requests: [Double], outcome: HandoverPlan.Outcome?, end: Double) {
+        let start = Date(timeIntervalSince1970: 0)
+        var plan = HandoverPlan(start: start), requests: [Double] = []
+        for tick in 0...200 {
+            let now = Double(tick) * 0.05
+            let (_, front, window) = timeline.last { $0.0 <= now + 0.001 }!
+            let screen = HandoverPlan.Screen(appIsActive: front == .app, playerIsActive: front == .player, playerHasWindow: window)
+            switch plan.next(screen, at: start.addingTimeInterval(now)) {
+            case .wait: continue
+            case .activate: requests.append(now)
+            case .finish(let outcome): return (requests, outcome, now)
+            }
+        }
+        return (requests, nil, 10)
+    }
+
+    func testWaitsForTheWindow() {
+        let result = run([(0, .app, false), (0.6, .app, true), (0.7, .player, true)])
+        XCTAssertEqual(result.requests.count, 1)
+        XCTAssertEqual(result.requests[0], 0.6, accuracy: 0.01)
+        XCTAssertEqual(result.outcome, .inFront)
+        XCTAssertEqual(result.end, 1.0, accuracy: 0.06)
+    }
+
+    /// The bug: IINA was active without a window, and this app's window closed at once.
+    func testAnActivePlayerWithoutWindowIsNotEnough() {
+        let result = run([(0, .player, false), (1, .player, true)])
+        XCTAssertEqual(result.requests, [])
+        XCTAssertEqual(result.outcome, .inFront)
+        XCTAssertGreaterThan(result.end, 1.2)
+    }
+
+    func testAsksAgainIfIINALosesTheFocus() {
+        let result = run([(0, .app, true), (0.1, .player, true), (0.2, .app, true), (0.8, .player, true)])
+        XCTAssertEqual(result.requests.count, 2)
+        XCTAssertEqual(result.outcome, .inFront)
+    }
+
+    func testDoesNotInterruptAnotherApp() {
+        let result = run([(0, .app, false), (0.4, .other, false), (0.9, .other, true)])
+        XCTAssertEqual(result.requests, [])
+        XCTAssertEqual(result.outcome, .userMovedOn)
+        XCTAssertLessThan(result.end, 1.1)
+    }
+
+    func testAShortGapWhileSwitchingIsNotAnotherApp() {
+        XCTAssertEqual(run([(0, .app, true), (0.1, .other, true), (0.3, .player, true)]).outcome, .inFront)
+    }
+
+    func testDoesNotWaitForever() {
+        let result = run([(0, .app, false)])
+        XCTAssertEqual(result.requests.first ?? 0, 3, accuracy: 0.06)
+        XCTAssertEqual(result.outcome, .timedOut)
+        XCTAssertEqual(result.end, 5, accuracy: 0.06)
+    }
+}
+
 final class IINASettingsTests: XCTestCase {
     func testOwnWindowSizeWins() throws {
         let name = "s2i-test-\(UUID().uuidString)"
