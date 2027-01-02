@@ -1,0 +1,47 @@
+name: Bug report
+description: Something doesn't work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      placeholder: |
+        1. Open a Twitch channel in Safari
+        2. Choose Services > Streamlink to IINA
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link to the stream or page
+      description: Only if it happens with this one and you want to share it.
+  - type: input
+    id: version
+    attributes:
+      label: Version of the app
+      description: At the bottom of Streamlink to IINA > Settings…
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Versions of macOS, IINA and streamlink
+      placeholder: macOS 15.2, IINA 1.5.0, streamlink 8.6.3
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        The last lines of `app.log` in `~/Library/Logs/Streamlink to IINA`, and the newest `player-….log` if a stream was involved.
+        The logs contain the links you opened and may contain the name of your home folder. Remove what you don't want to share.
+      render: text
