@@ -26,6 +26,10 @@ final class StreamModel: ObservableObject {
     @Published private(set) var isSearching = false
     @Published private(set) var title = ""
     @Published private(set) var qualities: [Quality] = []
+    /// What is being started.
+    @Published private(set) var request = QualityRequest.best
+    /// Data arrives and IINA is opening, so it is too late for another quality.
+    @Published private(set) var isOpening = false
     @Published var selection: String?
     @Published private(set) var showsChatTip = false
     @Published var chatTipExpanded = false
@@ -38,7 +42,7 @@ final class StreamModel: ObservableObject {
     /// Asks on which site a channel is. An empty answer means "cancel".
     var onChoice: ((ChannelChoice, @escaping ([ChannelInfo]) -> Void) -> Void)?
     /// Starts a session and keeps it after the window is gone. `onEvent` tells whether the window dealt with the event.
-    var play: ((StreamLink, _ quality: String, _ title: String, _ onEvent: @escaping (PlayerSession.Event) -> Bool) throws -> PlayerSession)?
+    var play: ((StreamLink, _ quality: QualityRequest, _ title: String, _ onEvent: @escaping (PlayerSession.Event) -> Bool) throws -> PlayerSession)?
 
     let favorites: FavoritesModel
     private(set) var link: StreamLink?
@@ -115,19 +119,10 @@ final class StreamModel: ObservableObject {
         }
     }
 
-    /// Plays without showing the list of qualities.
+    /// Plays a favorite.
     func play(_ channel: Channel) {
         guard phase == .input, let link = StreamLink(channel.url) else { return }
-        var title = favorites.favorite(channel)?.name ?? channel.name
-        if case .live(let live) = favorites.infos[channel]?.status, let text = live.title { title += " – " + text }
-        if settings.prefersBest {
-            self.link = link
-            self.title = title
-            LogStore.shared.write("favorite: \(link.original)")
-            start(quality: "best")
-        } else {
-            lookUp(link, title: title, playsAtOnce: true)
-        }
+        begin(link, title: nil)
     }
 
     // MARK: Steps
@@ -145,7 +140,7 @@ final class StreamModel: ObservableObject {
                         self.fail(failure)
                     case .success(let tab):
                         guard let link = StreamLink(tab.url) else { return self.fail(.noLink(browser: source.name)) }
-                        self.lookUp(link, title: tab.title)
+                        self.begin(link, title: tab.title)
                     }
                 }
             }
@@ -162,7 +157,7 @@ final class StreamModel: ObservableObject {
         guard phase == .input, !isSearching, !text.isEmpty else { return }
         switch ChannelInput(text) {
         case .link(let link):
-            lookUp(link, title: nil)
+            begin(link, title: nil)
         case .name(let name):
             search(name) { [weak self] search in
                 switch search.opening {
@@ -179,14 +174,40 @@ final class StreamModel: ObservableObject {
 
     private func open(_ info: ChannelInfo) {
         guard let link = StreamLink(info.channel.url) else { return }
-        lookUp(link, title: info.name)
+        begin(link, title: Self.title(info.name ?? info.channel.name, info.status))
     }
 
-    private func lookUp(_ link: StreamLink, title: String?, playsAtOnce: Bool = false) {
+    /// Starts the stream in the wanted quality. Getting the list first would take as long again.
+    private func begin(_ link: StreamLink, title: String?) {
         self.link = link
-        self.title = title ?? link.fallbackTitle
-        let current = nextAttempt()
         LogStore.shared.write("link: \(link.original)")
+        if let title = title ?? link.channel.map(knownTitle) {
+            self.title = title
+            start(settings.request)
+        } else {
+            self.title = link.fallbackTitle
+            lookUp(playsAtOnce: true)   // only the list comes with a title
+        }
+    }
+
+    private func knownTitle(_ channel: Channel) -> String {
+        Self.title(favorites.favorite(channel)?.name ?? channel.name, favorites.infos[channel]?.status)
+    }
+
+    private static func title(_ name: String, _ status: ChannelInfo.Status?) -> String {
+        guard case .live(let live) = status, let text = live.title else { return name }
+        return name + " – " + text
+    }
+
+    /// Stops the stream that is being started and shows the list.
+    func chooseQuality() {
+        guard phase == .starting, !isOpening else { return }
+        lookUp()
+    }
+
+    private func lookUp(playsAtOnce: Bool = false) {
+        guard let link else { return }
+        let current = nextAttempt()
         switch ToolFinder().all() {
         case .failure(let failure):
             fail(failure)
@@ -201,7 +222,11 @@ final class StreamModel: ObservableObject {
                         case .failure(let failure): self.fail(failure)
                         case .success(let info):
                             self.show(info)
-                            if playsAtOnce { self.playSelection() }
+                            let isMissing = !info.qualities.contains { $0.name == self.settings.request.name }
+                            if playsAtOnce, let name = self.selection,
+                               !(isMissing && self.settings.missingQuality == .ask && self.settings.request != .best) {
+                                self.start(QualityRequest(name))
+                            }
                         }
                     }
                 }
@@ -221,25 +246,28 @@ final class StreamModel: ObservableObject {
     func playSelection() {
         guard phase == .choosing, let selection else { return }
         settings.picked(selection, preselected: preselected)
-        start(quality: selection)
+        start(QualityRequest(selection))
     }
 
-    /// Stops the lookup and plays the best quality.
-    func skip() {
-        guard phase == .lookingUp else { return }
-        start(quality: "best")
+    /// Plays the best quality instead of what the window is waiting for.
+    func playBest() {
+        guard phase == .lookingUp || phase == .starting, !isOpening else { return }
+        start(.best)
     }
 
-    private func start(quality: String) {
+    private func start(_ request: QualityRequest) {
         guard let link, let play else { return }
+        let isListed = phase == .choosing
         let current = nextAttempt()
+        self.request = request
         phase = .starting
         do {
-            session = try play(link, quality, title) { [weak self] event in
+            session = try play(link, request, title) { [weak self] event in
                 guard let self, self.attempt == current else { return false }
                 switch event {
                 case .started:
                     self.session = nil      // from here on the window must not stop it
+                    self.isOpening = true
                     // Normally .opened follows at once. Don't wait for it forever.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
                         if self?.attempt == current { self?.onStarted?() }
@@ -248,6 +276,8 @@ final class StreamModel: ObservableObject {
                     Handover.activate(pid: pid) { [weak self] in
                         if self?.attempt == current { self?.onStarted?() }
                     }
+                case .failed(.qualityGone) where !isListed:
+                    self.lookUp()
                 case .failed(let failure):
                     self.fail(failure)
                 case .trouble, .moving, .ended, .finished:
@@ -263,8 +293,18 @@ final class StreamModel: ObservableObject {
     /// Stops everything that is still running for this window.
     func cancel() { _ = nextAttempt() }
 
+    /// "Cancel" for one stream. Returns whether the window goes back to the favorites; otherwise it has to close.
+    func returnToFavorites() -> Bool {
+        guard isTyped, !isOpening else { return false }
+        cancel()
+        phase = .input
+        favorites.show()
+        return true
+    }
+
     private func nextAttempt() -> Int {
         attempt += 1
+        isOpening = false
         isSearching = false
         process?.kill()
         process = nil
@@ -289,7 +329,8 @@ final class StreamModel: ObservableObject {
 
     /// Fixed states for the screenshots of `--render-ui`.
     func preview(_ phase: Phase, title: String = "", qualities: [String] = [], tip: Bool = false, expanded: Bool = false,
-                 link: String? = nil, field: String? = nil) {
+                 link: String? = nil, field: String? = nil, quality: String = "best") {
+        request = QualityRequest(quality)
         self.link = link.flatMap(StreamLink.init)
         text = field ?? ""
         isFieldOpen = field != nil

@@ -28,7 +28,7 @@ chmod +x "$bin/streamlink"
 if [[ "${SIMULATE_PREPARE_ONLY:-}" == 1 ]]; then exit 0; fi
 open -a "$app" --env STREAMLINK_TO_IINA_BIN="$bin" --args --link "https://www.twitch.tv/streamlink_simulation"
 if [[ $drop == True ]]; then
-  echo "Press Play. ${live} s later the connection breaks for ${offline} s. The app reconnects by itself."
+  echo "${live} s after the start the connection breaks for ${offline} s. The app reconnects by itself."
 else
-  echo "Press Play. ${live} s later the stream ends: choose to wait. It comes back after ${offline} s."
+  echo "${live} s after the start the stream ends: choose to wait. It comes back after ${offline} s."
 fi

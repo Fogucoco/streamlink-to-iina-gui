@@ -58,15 +58,22 @@ struct StreamView: View {
             content
             if model.showsChatTip { ChatTip(isExpanded: $model.chatTipExpanded, hide: model.hideChatTip) }
             HStack {
-                if model.phase == .lookingUp {
-                    Button(tr("Play Best Now", "Сразу в лучшем"), action: model.skip)
-                        .help(tr("Don’t wait for the list, play the best quality", "Не ждать список, включить лучшее качество"))
+                if model.phase == .lookingUp || (model.phase == .starting && model.request != .best) {
+                    Button(tr("Play Best Now", "Сразу в лучшем"), action: model.playBest)
+                        .help(tr("Play the best quality", "Включить лучшее качество"))
+                        .disabled(model.isOpening)
                 }
-                Spacer()
-                Button(tr("Cancel", "Отмена"), action: close).keyboardShortcut(.cancelAction)
-                Button(tr("Play", "Смотреть"), action: model.playSelection)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(model.phase != .choosing || model.selection == nil)
+                if model.phase == .starting {
+                    Button(tr("Choose Quality…", "Выбрать качество…"), action: model.chooseQuality)
+                        .disabled(model.isOpening)
+                }
+                Spacer(minLength: 0)
+                Button(tr("Cancel", "Отмена")) { if !model.returnToFavorites() { close() } }.keyboardShortcut(.cancelAction)
+                if model.phase == .choosing {
+                    Button(tr("Play", "Смотреть"), action: model.playSelection)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(model.selection == nil)
+                }
             }
         }
     }
@@ -122,8 +129,26 @@ struct StreamView: View {
     private var loadingText: String {
         switch model.phase {
         case .readingTab: return tr("Reading the link from the browser…", "Беру ссылку из браузера…")
-        case .starting: return tr("Starting the stream…", "Запускаю стрим…")
+        case .starting:
+            return model.request == .best ? tr("Starting in the best quality…", "Запускаю в лучшем качестве…")
+                : tr("Starting in \(model.request.label)…", "Запускаю в \(model.request.label)…")
         default: return tr("Getting the qualities…", "Получаю список качеств…")
+        }
+    }
+}
+
+extension QualityRequest {
+    /// For "Starting in …".
+    var label: String { name == "audio_only" ? tr("audio only", "режиме «только звук»") : name }
+}
+
+extension MissingQuality {
+    var label: String {
+        switch self {
+        case .lower: return tr("Next lower quality", "Ближайшее ниже")
+        case .higher: return tr("Next higher quality", "Ближайшее выше")
+        case .best: return tr("Best quality", "Лучшее")
+        case .ask: return tr("Show the list", "Показать список")
         }
     }
 }

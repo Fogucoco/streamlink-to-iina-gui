@@ -75,6 +75,7 @@ enum Drawing {
                 ("choosing-channel", { $0.preview(.choosing, title: "other", qualities: qualities, link: "https://kick.com/other") }),
                 ("tip", { $0.preview(.choosing, title: "some_channel", qualities: qualities, tip: true, expanded: true) }),
                 ("starting", { $0.preview(.starting, title: "some_channel") }),
+                ("starting-fixed", { $0.preview(.starting, title: longTitle, link: "https://www.twitch.tv/north_fox", quality: "1080p60") }),
             ] as [(String, (StreamModel) -> Void)] {
                 let model = StreamModel(typed: true, favorites: favorites)
                 setUp(model)

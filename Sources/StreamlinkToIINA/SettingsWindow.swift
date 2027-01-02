@@ -6,6 +6,7 @@ import SwiftUI
 final class SettingsModel: ObservableObject {
     @Published var updatesAutomatically: Bool { didSet { setUpdates(updatesAutomatically) } }
     @Published var fixedQuality: String? { didSet { settings.fixedQuality = fixedQuality } }
+    @Published var missingQuality: MissingQuality { didSet { settings.missingQuality = missingQuality } }
     @Published var showsChatTip: Bool {
         didSet {
             settings.showsChatTip = showsChatTip
@@ -22,6 +23,7 @@ final class SettingsModel: ObservableObject {
         self.setUpdates = setUpdates
         self.updatesAutomatically = updatesAutomatically
         fixedQuality = settings.fixedQuality
+        missingQuality = settings.missingQuality
         showsChatTip = settings.showsChatTip
     }
 
@@ -37,15 +39,27 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Picker(tr("Default quality:", "Качество по умолчанию:"), selection: $model.fixedQuality) {
-                    Text(tr("Automatic", "Автоматически")).tag(String?.none)
-                    Divider()
-                    ForEach(Preferences.qualities, id: \.self) { Text(Quality($0).label).tag(String?.some($0)) }
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                GridRow {
+                    Text(tr("Default quality:", "Качество:")).gridColumnAlignment(.trailing)
+                    Picker(tr("Default quality", "Качество"), selection: $model.fixedQuality) {
+                        Text(tr("Automatic", "Автоматически")).tag(String?.none)
+                        Divider()
+                        ForEach(Preferences.qualities, id: \.self) { Text(Quality($0).label).tag(String?.some($0)) }
+                    }
+                    .help(tr("Automatic: the quality you picked last, or the best one",
+                             "Автоматически: то, которое вы выбрали в прошлый раз, или лучшее"))
                 }
-                .fixedSize()
-                Text(qualityNote).font(.callout).foregroundStyle(.secondary)
+                GridRow {
+                    Text(tr("If not available:", "Если его нет:"))
+                    Picker(tr("If not available", "Если его нет"), selection: $model.missingQuality) {
+                        ForEach(MissingQuality.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .disabled(model.fixedQuality == "best")
+                }
             }
+            .labelsHidden()
+            .fixedSize()
             Divider()
             Toggle(tr("Recommend the chat plugin", "Предлагать плагин чата"), isOn: $model.showsChatTip)
                 .help(tr("“Chat beside the video” in the stream window, while iina-stream-chat is not installed",
@@ -59,17 +73,6 @@ struct SettingsView: View {
         .padding(20)
         .frame(width: 400, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var qualityNote: String {
-        switch model.fixedQuality {
-        case nil: return tr("The quality you picked last.", "То, которое вы выбрали в прошлый раз.")
-        case "best": return tr("The best quality of every stream.", "Лучшее качество каждого стрима.")
-        case "audio_only": return tr("If a stream doesn’t have it, the best quality is selected.",
-                                     "Если у стрима его нет, выбирается лучшее качество.")
-        default: return tr("If a stream doesn’t have it, the next lower one is selected.",
-                           "Если у стрима его нет, выбирается ближайшее более низкое.")
-        }
     }
 }
 
