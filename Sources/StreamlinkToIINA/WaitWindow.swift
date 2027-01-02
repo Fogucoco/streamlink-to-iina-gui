@@ -106,7 +106,8 @@ final class WaitModel: ObservableObject {
     }
 
     /// Fixed states for the pictures of `--render-ui`.
-    func preview(_ phase: Phase, secondsLeft: Int = 0, canTryNow: Bool = false) {
+    func preview(_ phase: Phase, secondsLeft: Int = 0, canTryNow: Bool = false, since start: Date = Date()) {
+        plan = WaitPlan(start: start)
         self.phase = phase
         self.secondsLeft = secondsLeft
         self.canTryNow = canTryNow
