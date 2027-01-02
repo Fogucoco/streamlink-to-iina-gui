@@ -32,6 +32,8 @@ final class StreamModel: ObservableObject {
     @Published private(set) var found: Quality?
     /// The user picks a quality for every stream, so there is nothing to change while it starts.
     @Published private(set) var isManual = false
+    /// The quality comes from the list, so there is no reason to offer another one.
+    @Published private(set) var isPicked = false
     /// Data arrives and IINA is opening, so it is too late for another quality.
     @Published private(set) var isOpening = false
     @Published var selection: String?
@@ -289,6 +291,7 @@ final class StreamModel: ObservableObject {
         guard let link, let play else { return }
         let isListed = phase == .choosing
         let current = nextAttempt()
+        isPicked = isListed
         self.request = request
         found = nil
         phase = .starting
@@ -299,16 +302,11 @@ final class StreamModel: ObservableObject {
                 case .quality(let name):
                     self.found = Quality(name)
                 case .started:
-                    self.session = nil      // from here on the window must not stop it
                     self.isOpening = true
                     // Normally .opened follows at once. Don't wait for it forever.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
-                        if self?.attempt == current { self?.onStarted?() }
-                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.letGo(attempt: current) }
                 case .opened(let pid):
-                    Handover.activate(pid: pid) { [weak self] in
-                        if self?.attempt == current { self?.onStarted?() }
-                    }
+                    Handover.activate(pid: pid) { [weak self] in self?.letGo(attempt: current) }
                 case .failed(.qualityGone) where !isListed:
                     self.lookUp()
                 case .failed(let failure):
@@ -323,12 +321,19 @@ final class StreamModel: ObservableObject {
         } catch { fail(.unexpected(error.localizedDescription)) }
     }
 
+    /// IINA is in front. From here on the window must not stop it.
+    private func letGo(attempt: Int) {
+        guard self.attempt == attempt else { return }
+        session = nil
+        onStarted?()
+    }
+
     /// Stops everything that is still running for this window.
     func cancel() { _ = nextAttempt() }
 
     /// "Cancel" for one stream. Returns whether the window goes back to the favorites; otherwise it has to close.
     func returnToFavorites() -> Bool {
-        guard isTyped, !isOpening else { return false }
+        guard isTyped else { return false }
         cancel()
         phase = .input
         favorites.show()
@@ -337,11 +342,12 @@ final class StreamModel: ObservableObject {
 
     private func nextAttempt() -> Int {
         attempt += 1
+        let quitsPlayer = isOpening
         isOpening = false
         isSearching = false
         process?.kill()
         process = nil
-        session?.cancel()
+        if quitsPlayer { session?.quitPlayer() } else { session?.cancel() }
         session = nil
         return attempt
     }
@@ -362,10 +368,10 @@ final class StreamModel: ObservableObject {
 
     /// Fixed states for the screenshots of `--render-ui`.
     func preview(_ phase: Phase, title: String = "", qualities: [String] = [], tip: Bool = false, leaving: Bool = false,
-                 link: String? = nil, field: String? = nil, quality: String = "best", found: String? = nil, manual: Bool = false) {
-        request = QualityRequest(quality, otherwise: manual ? .ask : .lower)
+                 link: String? = nil, field: String? = nil, quality: String = "best", found: String? = nil, picked: Bool = false) {
+        request = QualityRequest(quality, otherwise: picked ? .ask : .lower)
         self.found = found.map(Quality.init)
-        isManual = manual
+        isPicked = picked
         self.link = link.flatMap(StreamLink.init)
         text = field ?? ""
         isFieldOpen = field != nil

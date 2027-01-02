@@ -98,6 +98,11 @@ public final class ChildProcess {
         try? input?.write(contentsOf: Data((line + "\n").utf8))
     }
 
+    /// Sends a signal to the program itself, not to its children.
+    public func signal(_ number: Int32) {
+        lock.withLock { if running { _ = Darwin.kill(pid, number) } }
+    }
+
     /// Kills the whole group at once.
     public func kill() {
         lock.withLock { if running { killpg(pid, SIGKILL) } }

@@ -71,6 +71,11 @@ import json, os, socket, sys, threading, time
 d = os.environ["FAKE_DIR"]
 json.dump({"args": sys.argv[1:], "sid": os.getsid(0), "pid": os.getpid()}, open(d + "/iina.json", "w"))
 print("noise on stdout", flush=True)
+if os.path.exists(d + "/iina-child"):
+    import subprocess
+    child = subprocess.Popen(["/bin/sleep", "60"], process_group=0)
+    with open(d + "/iina.tmp", "w") as f: f.write(str(child.pid))
+    os.rename(d + "/iina.tmp", d + "/iina.child")
 if os.path.exists(d + "/iina-broken"): sys.exit(1)
 state = {"time-pos": None, "pause": False, "speed": 1, "paused-for-cache": False,
          "demuxer-cache-duration": 0, "pid": os.getpid(), "eof-reached": os.path.exists(d + "/false-eof"), "idle-active": False}
@@ -214,6 +219,19 @@ class PlayerTests(unittest.TestCase):
         events = s.finish()
         self.assertEqual(events[0], {"event": "quality", "name": "160p30"})
         self.assertEqual(self.names(events).count("quality"), 1)
+
+    def test_cancel_while_iina_opens(self):
+        s = self.session("data 30", live=True, files=["iina-child"])
+        s.wait_for(lambda: s.exists("iina.child"), "IINA with a child")
+        self.wait_for_event(s, "started")
+        with open(s.path("iina.child")) as f:
+            child = int(f.read())
+        player = s.iina()["pid"]
+        s.process.send_signal(signal.SIGUSR1)
+        s.finish()
+        self.assertFalse(alive(player))
+        self.assertFalse(alive(child), "iina-cli starts IINA in another process group")
+        self.assert_nothing_left(s)
 
     def test_long_hold_loads_the_stream_anew(self):
         s = self.session("data 30", hold=True, env={"TEST_FRESH": "0.3"})

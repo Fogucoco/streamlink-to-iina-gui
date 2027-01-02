@@ -79,9 +79,14 @@ struct SettingsView: View {
                     .accessibilityHidden(true)
             }
             .help(tr("“Chat beside the video”, while the plugin is not installed", "«Чат рядом с видео», пока плагин не установлен"))
-            Toggle(tr("Offer updates", "Предлагать обновления"), isOn: $model.offersUpdates)
-                .help(tr("Looks for a new version once a day and asks before installing it",
-                         "Раз в день проверяет, есть ли новая версия, и спрашивает, прежде чем установить её"))
+            HStack {
+                Toggle(tr("Offer updates", "Предлагать обновления"), isOn: $model.offersUpdates)
+                    .help(tr("Looks for a new version once a day and asks before installing it",
+                             "Раз в день проверяет, есть ли новая версия, и спрашивает, прежде чем установить её"))
+                Spacer()
+                Button(tr("Check Now", "Проверить")) { NSApp.sendAction(#selector(AppDelegate.checkForUpdates(_:)), to: nil, from: nil) }
+                    .help(tr("Look for a new version", "Проверить, есть ли новая версия"))
+            }
             Divider()
             Button(action: askToReset) {
                 Text(tr("Reset Settings…", "Сбросить настройки…")).frame(maxWidth: .infinity)
