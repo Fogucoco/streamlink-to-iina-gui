@@ -55,8 +55,8 @@ enum Drawing {
         for language in [Language.en, .ru] {
             Language.current = language
             UserDefaults.standard.removePersistentDomain(forName: suite)
-            let empty = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!))
-            let favorites = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!))
+            let empty = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!), launches: Launches(UserDefaults(suiteName: suite)!))
+            let favorites = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!), launches: Launches(UserDefaults(suiteName: suite)!))
             favorites.preview(sampleChannels, at: sampleTime)
             for (name, model, field) in [
                 ("input", empty, ""), ("favorites", favorites, nil), ("favorites-field", favorites, "some_channel"),

@@ -55,14 +55,13 @@ public struct Favorites {
         if all != old { save() }
     }
 
-    /// Live channels first, by viewers. Equal ones by name, so that they don't jump around.
-    public func sorted(_ infos: [Channel: ChannelInfo]) -> [Channel] {
-        all.sorted { a, b in
-            let (x, y) = (ChannelInfo.rank(infos[a.channel]?.status), ChannelInfo.rank(infos[b.channel]?.status))
-            if x != y { return x < y }
-            let names = a.name.localizedCaseInsensitiveCompare(b.name)
-            return names == .orderedSame ? a.channel.url < b.channel.url : names == .orderedAscending
+    /// Live channels first, by viewers. Equal ones by how often they were started lately, then as they were added.
+    public func sorted(_ infos: [Channel: ChannelInfo], launches: Launches, at now: Date = Date()) -> [Channel] {
+        all.enumerated().map { index, favorite in
+            let rank = ChannelInfo.rank(infos[favorite.channel]?.status)
+            return (key: (rank.0, rank.1, -launches.count(favorite.channel, at: now), index), channel: favorite.channel)
         }
+        .sorted { $0.key < $1.key }
         .map(\.channel)
     }
 

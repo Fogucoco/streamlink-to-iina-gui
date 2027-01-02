@@ -238,7 +238,25 @@ final class FavoritesTests: XCTestCase {
             favorites.add(Favorite(channel: twitch(name)))
             infos[twitch(name)] = ChannelInfo(channel: twitch(name), status: status)
         }
-        XCTAssertEqual(favorites.sorted(infos).map(\.name), ["big", "small", "hidden", "off1", "off2", "silent", "ban", "gone"])
+        var launches = Launches(defaults)
+        XCTAssertEqual(favorites.sorted(infos, launches: launches).map(\.name),
+                       ["big", "small", "hidden", "off2", "off1", "silent", "ban", "gone"], "equal ones as they were added")
+        for name in ["off1", "small", "small", "gone"] { launches.add(twitch(name)) }
+        XCTAssertEqual(favorites.sorted(infos, launches: launches).map(\.name),
+                       ["big", "small", "hidden", "off1", "off2", "silent", "ban", "gone"], "launches count only within a group")
+    }
+
+    func testLaunches() {
+        let now = Date(), day: TimeInterval = 24 * 3600
+        var launches = Launches(defaults)
+        launches.add(twitch("a"), at: now - 31 * day)
+        launches.add(twitch("a"), at: now - 29 * day)
+        launches.add(kick("a"), at: now)
+        XCTAssertEqual([twitch("a"), kick("a"), twitch("b")].map { launches.count($0, at: now) }, [1, 1, 0])
+        XCTAssertEqual(Launches(defaults).count(twitch("a"), at: now), 1, "kept between launches of the app")
+        XCTAssertEqual(launches.count(twitch("a"), at: now + 2 * day), 0, "old ones stop counting by themselves")
+        launches.reset()
+        XCTAssertEqual(Launches(defaults).count(kick("a"), at: now), 0)
     }
 
     func testTexts() {
