@@ -48,12 +48,16 @@ enum Drawing {
     static func writeInterface(to folder: String) throws {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         let qualities = ["1080p60", "720p60", "480p", "360p", "160p", "audio_only", "best", "worst"]
+        let longTitle = "some_channel – A stream title that is so long that it needs a second line in the window"
         for language in [Language.en, .ru] {
             Language.current = language
             for (name, setUp) in [
                 ("input", { $0.preview(.input) }),
                 ("loading", { $0.preview(.lookingUp, title: "some_channel", tip: true) }),
                 ("choosing", { $0.preview(.choosing, title: "some_channel – A long stream title", qualities: qualities, tip: true) }),
+                ("loading-long", { $0.preview(.lookingUp, title: longTitle) }),
+                ("choosing-long", { $0.preview(.choosing, title: longTitle, qualities: qualities) }),
+                ("choosing-short", { $0.preview(.choosing, title: "some_channel", qualities: qualities) }),
                 ("tip", { $0.preview(.choosing, title: "some_channel", qualities: qualities, tip: true, expanded: true) }),
                 ("starting", { $0.preview(.starting, title: "some_channel") }),
             ] as [(String, (StreamModel) -> Void)] {

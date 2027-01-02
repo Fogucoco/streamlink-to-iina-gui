@@ -43,7 +43,8 @@ struct StreamView: View {
                     .onAppear { fieldFocused = true }
             }
         } else {
-            Text(model.title).font(.headline).lineLimit(2).truncationMode(.tail)
+            // Always two lines high: the title changes when the qualities arrive, and the buttons must not move.
+            Text(model.title).font(.headline).lineLimit(2, reservesSpace: true).truncationMode(.tail)
             if model.phase == .choosing {
                 qualityList
             } else {
