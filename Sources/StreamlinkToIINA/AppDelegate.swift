@@ -192,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let handled = onEvent(event)
                 switch event {
                 case .started:
-                    break
+                    if let channel = link.channel { self?.favorites.started(channel) }
                 case .opened(let pid):
                     self?.players[files.id] = pid
                 case .failed(let failure):

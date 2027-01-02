@@ -66,6 +66,8 @@ To add a channel, click **+**, type its name or paste its link, and click **Add 
 
 To remove a channel, point at it and click the star.
 
+Live channels are at the top, sorted by viewers. The others follow, and those whose streams you started most often in the last 30 days come first. The app counts this on your Mac only.
+
 While the list is open, the app asks Twitch and Kick about these channels once a minute, without a login. It uses the same interfaces as their websites. They are not official, so the status may stop working one day. Starting a stream doesn't depend on them.
 
 If the service is missing from the menu, turn it on in **System Settings > Keyboard > Keyboard Shortcuts > Services > General**. You can give it a shortcut in the same place.

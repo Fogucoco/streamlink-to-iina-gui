@@ -21,8 +21,11 @@ final class FavoritesModel: ObservableObject {
     private var timer: Timer?
     private var lastCheck = Date.distantPast
 
-    init(favorites: Favorites = Favorites(), checker: ChannelChecker = ChannelChecker()) {
+    private var launches: Launches
+
+    init(favorites: Favorites = Favorites(), launches: Launches = Launches(), checker: ChannelChecker = ChannelChecker()) {
         self.favorites = favorites
+        self.launches = launches
         self.checker = checker
         sort()
     }
@@ -51,6 +54,12 @@ final class FavoritesModel: ObservableObject {
 
     func toggle(_ channel: Channel) {
         if contains(channel) { remove(channel) } else { add([ChannelInfo(channel: channel, status: .unknown)]) }
+    }
+
+    /// Counts every stream that starts, also one from the browser: favorites that are started often go up.
+    func started(_ channel: Channel) {
+        launches.add(channel)
+        sort()
     }
 
     func find(_ name: String) async -> NameSearch { await checker.find(name) }
@@ -91,7 +100,7 @@ final class FavoritesModel: ObservableObject {
 
     private func sort(always: Bool = false) {
         guard always || !isPointerInside else { return }
-        let sorted = favorites.sorted(infos)
+        let sorted = favorites.sorted(infos, launches: launches)
         if order != sorted { order = sorted }
     }
 
