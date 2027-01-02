@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var sessions: [String: PlayerSession] = [:]
     /// Sessions whose IINA is not open yet, and whether their stream is there.
     private var waiting: [String: (name: String, isReady: Bool)] = [:]
+    /// What the windows were loading when the app stopped it to restart for an update.
+    private var interrupted: [(window: StreamWindowController, link: StreamLink?, title: String, quality: String?)] = []
     /// The windows of sessions whose stream has ended.
     private var waitWindows: [String: WaitWindowController] = [:]
     /// Sessions with a stuck picture. nil: the user has hidden the window.
@@ -48,8 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updates.beforeRelaunch = { [weak self] in self?.prepareRelaunch($0) }
         updates.onFailure = { [weak self] message in
             self?.showDialog(.unexpected(message))
-            // The stream may have been stopped for the restart.
-            if let stream = InterruptedStream.take() { self?.windows.last?.model.open(stream.link, title: stream.title, quality: stream.quality) }
+            self?.continueInterrupted()
         }
         favorites.isShown = { [weak self] in self?.windows.contains { $0.model.phase == .input } == true }
         updates.onFinished = { [weak self] in self?.updatePresence() }
@@ -294,8 +295,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             InterruptedStream(link: link, title: model.title, isTyped: model.isTyped,
                               quality: model.pickedQuality).save()
         }
+        interrupted = windows.filter { $0.model.phase != .input }.map { window in
+            (window, window.model.link, window.model.title, window.model.pickedQuality)
+        }
         windows.forEach { $0.model.cancel() }
-        waitUntilStopped(attempts: 50, completion)
+        waitUntilStopped(attempts: 100, completion)      // a session may take 8 s
+    }
+
+    /// The restart didn't happen, so every stopped stream goes on in its own window.
+    private func continueInterrupted() {
+        _ = InterruptedStream.take()
+        for (window, link, title, quality) in interrupted where windows.contains(where: { $0 === window }) {
+            if let link {
+                window.model.open(link, title: title, quality: quality)
+            } else if !window.model.returnToFavorites() {
+                window.close()
+            }
+        }
+        interrupted = []
     }
 
     private func waitUntilStopped(attempts: Int, _ completion: @escaping @MainActor () -> Void) {

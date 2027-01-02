@@ -100,19 +100,22 @@ enum TwitchAPI {
     static func parse(_ reply: Data, _ channels: [Channel]) -> [ChannelInfo] {
         let answers = (try? JSONSerialization.jsonObject(with: reply)) as? [[String: Any]] ?? []
         return channels.enumerated().map { index, channel in
-            let data = answers.count == channels.count ? answers[index]["data"] as? [String: Any] : nil
+            let answer = answers.count == channels.count ? answers[index] : [:]
+            let data = answer["data"] as? [String: Any]
+            let hasErrors = (answer["errors"] as? [Any])?.isEmpty == false
             let user = data?["user"] as? [String: Any]
             return ChannelInfo(channel: channel, name: text(user?["displayName"]),
                                avatar: text(user?["profileImageURL"]).flatMap(URL.init),
-                               status: status(data?["userResultByLogin"] as? [String: Any]))
+                               status: status(data?["userResultByLogin"] as? [String: Any], hasErrors: hasErrors))
         }
     }
 
-    private static func status(_ user: [String: Any]?) -> ChannelInfo.Status {
+    /// With an error, null means that Twitch couldn't find out, not that there is no stream.
+    private static func status(_ user: [String: Any]?, hasErrors: Bool) -> ChannelInfo.Status {
         switch user?["__typename"] as? String {
         case "User":
             guard let value = user?["stream"] else { return .unknown }
-            guard let stream = value as? [String: Any] else { return .offline }
+            guard let stream = value as? [String: Any] else { return hasErrors ? .unknown : .offline }
             return .live(.init(viewers: stream["viewersCount"] as? Int,
                                start: (stream["createdAt"] as? String).flatMap { try? Date($0, strategy: .iso8601) },
                                game: text((stream["game"] as? [String: Any])?["displayName"]), title: text(stream["title"])))
