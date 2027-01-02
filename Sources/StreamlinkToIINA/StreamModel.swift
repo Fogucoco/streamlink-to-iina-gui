@@ -84,8 +84,9 @@ final class StreamModel: ObservableObject {
             search(name) { [weak self] search in
                 switch search.favorite {
                 case .take(let info): self?.finishAdding([info])
-                case .choose(let infos): self?.ask(.favorite(search.name, infos))
-                case .chooseBlindly(let infos): self?.ask(.favoriteBlindly(search.name, infos, silent: search.silent))
+                case .choose(let infos): self?.ask(.favorite(search.name, infos)) { self?.finishAdding($0) }
+                case .chooseBlindly(let infos):
+                    self?.ask(.favoriteBlindly(search.name, infos, silent: search.silent)) { self?.finishAdding($0) }
                 case .notFound: self?.fail(.channelNotFound(search.name))
                 }
             }
@@ -94,10 +95,8 @@ final class StreamModel: ObservableObject {
         }
     }
 
-    private func ask(_ choice: ChannelChoice) {
-        onChoice?(choice) { [weak self] infos in
-            if !infos.isEmpty { self?.finishAdding(infos) }
-        }
+    private func ask(_ choice: ChannelChoice, then: @escaping ([ChannelInfo]) -> Void) {
+        onChoice?(choice) { if !$0.isEmpty { then($0) } }
     }
 
     private func finishAdding(_ infos: [ChannelInfo]) {
@@ -160,9 +159,27 @@ final class StreamModel: ObservableObject {
     }
 
     func submit() {
-        guard phase == .input, !text.isEmpty else { return }
-        guard let link = StreamLink(text) else { return fail(.notWebLink) }
-        lookUp(link, title: nil)
+        guard phase == .input, !isSearching, !text.isEmpty else { return }
+        switch ChannelInput(text) {
+        case .link(let link):
+            lookUp(link, title: nil)
+        case .name(let name):
+            search(name) { [weak self] search in
+                switch search.opening {
+                case .take(let info): self?.open(info)
+                case .choose(let infos): self?.ask(.open(search.name, infos)) { self?.open($0[0]) }
+                case .chooseBlindly(let infos): self?.ask(.openBlindly(search.name, infos, silent: search.silent)) { self?.open($0[0]) }
+                case .notFound: self?.fail(search.found.isEmpty ? .channelNotFound(search.name) : .channelNotLive(search))
+                }
+            }
+        case nil:
+            fail(.notWebLink)
+        }
+    }
+
+    private func open(_ info: ChannelInfo) {
+        guard let link = StreamLink(info.channel.url) else { return }
+        lookUp(link, title: info.name)
     }
 
     private func lookUp(_ link: StreamLink, title: String?, playsAtOnce: Bool = false) {

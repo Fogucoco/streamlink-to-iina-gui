@@ -68,17 +68,28 @@ final class StreamWindowController: NSWindowController, NSWindowDelegate {
 enum ChannelChoice {
     case favorite(String, [ChannelInfo])
     case favoriteBlindly(String, [ChannelInfo], silent: [ChannelInfo])
+    case open(String, [ChannelInfo])
+    case openBlindly(String, [ChannelInfo], silent: [ChannelInfo])
 
     private var channels: [ChannelInfo] {
         switch self {
-        case .favorite(_, let infos), .favoriteBlindly(_, let infos, _): return infos
+        case .favorite(_, let infos), .favoriteBlindly(_, let infos, _), .open(_, let infos), .openBlindly(_, let infos, _):
+            return infos
+        }
+    }
+
+    /// A window shows one stream, so only favorites can be taken from both sites.
+    private var allowsBoth: Bool {
+        switch self {
+        case .favorite, .favoriteBlindly: return channels.count > 1
+        case .open, .openBlindly: return false
         }
     }
 
     /// One button per site, one for both, and "Cancel".
     private var answers: [(title: String, infos: [ChannelInfo])] {
         var answers = channels.map { ($0.channel.platform.name, [$0]) }
-        if channels.count > 1 { answers.append((tr("Both", "Оба"), channels)) }
+        if allowsBoth { answers.append((tr("Both", "Оба"), channels)) }
         return answers + [(tr("Cancel", "Отмена"), [])]
     }
 
@@ -94,6 +105,19 @@ enum ChannelChoice {
             alert.messageText = tr("No answer from \(sites)", "Нет ответа от \(sites)")
             alert.informativeText = tr("It is not clear where the channel “\(name)” is. Where should it be added from?",
                                        "Непонятно, где находится канал «\(name)». Откуда его добавить?")
+        case .open(let name, let infos):
+            alert.messageText = tr("“\(name)” is live on Twitch and Kick", "«\(name)» в эфире и на Twitch, и на Kick")
+            let viewers = infos.compactMap { info -> String? in
+                guard case .live(let live) = info.status else { return nil }
+                return info.channel.platform.name + ": " + (live.viewersText.map { tr("\($0) viewers", "зрителей: \($0)") }
+                    ?? tr("viewers hidden", "число зрителей скрыто"))
+            }
+            alert.informativeText = viewers.joined(separator: "\n")
+        case .openBlindly(let name, _, let silent):
+            let sites = silent.map(\.channel.platform.name).joined(separator: tr(" and ", " и "))
+            alert.messageText = tr("No answer from \(sites)", "Нет ответа от \(sites)")
+            alert.informativeText = tr("It is not clear where “\(name)” is live. Which site should be opened?",
+                                       "Непонятно, где «\(name)» в эфире. Какую площадку открыть?")
         }
         for answer in answers { alert.addButton(withTitle: answer.title) }
         alert.buttons.last?.keyEquivalent = "\u{1b}"

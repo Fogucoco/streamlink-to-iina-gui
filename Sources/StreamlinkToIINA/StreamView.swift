@@ -77,7 +77,10 @@ struct StreamView: View {
             Text(model.title).font(.headline).lineLimit(2, reservesSpace: true).truncationMode(.tail)
             Spacer()
             if let channel = model.link?.channel {
-                StarButton(isOn: favorites.contains(channel)) { favorites.toggle(channel) }
+                HStack(spacing: 8) {
+                    SiteName(platform: channel.platform, isLive: true)
+                    StarButton(isOn: favorites.contains(channel)) { favorites.toggle(channel) }
+                }
             }
         }
         if model.phase == .choosing {

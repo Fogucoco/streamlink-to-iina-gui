@@ -24,6 +24,7 @@ public enum Failure: Error, Equatable {
     case notWebLink
     case notChannel
     case channelNotFound(String)
+    case channelNotLive(NameSearch)
     case streamEnded
     case connectionLost
     case unexpected(String)
@@ -70,7 +71,8 @@ public enum Failure: Error, Equatable {
             return tr("No access to \(browser)", "Нет доступа к \(browser)")
         case .unsupportedBrowser: return tr("Can’t read the link from this app", "Не удаётся взять ссылку из этого приложения")
         case .noLink: return tr("There is no link in the tab", "Во вкладке нет ссылки")
-        case .notWebLink: return tr("This is not a web link", "Это не веб-ссылка")
+        case .notWebLink: return tr("This is not a link or a channel name", "Это не ссылка и не ник")
+        case .channelNotLive(let search): return tr("“\(search.name)” is not live", "«\(search.name)» сейчас не в эфире")
         case .notChannel: return tr("This is not a channel", "Это не канал")
         case .channelNotFound(let name): return tr("There is no channel “\(name)”", "Канала «\(name)» нет")
         case .streamEnded: return tr("The stream has ended", "Стрим закончился")
@@ -109,7 +111,8 @@ public enum Failure: Error, Equatable {
             return tr("The front tab in \(browser) has no web page. Paste the link by hand.",
                       "В активной вкладке \(browser) нет веб-страницы. Вставьте ссылку вручную.")
         case .notWebLink:
-            return tr("The link must start with http:// or https://.", "Ссылка должна начинаться с http:// или https://.")
+            return tr("Paste a link, or type the name of a Twitch or Kick channel.", "Вставьте ссылку или введите ник на Twitch или Kick.")
+        case .channelNotLive(let search): return search.summary
         case .notChannel:
             return tr("Only Twitch and Kick channels can be favorites.", "В избранное можно добавить только каналы Twitch и Kick.")
         case .channelNotFound:

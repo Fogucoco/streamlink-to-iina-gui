@@ -124,6 +124,30 @@ final class LinkTests: XCTestCase {
     }
 }
 
+final class InputTests: XCTestCase {
+    func testNames() {
+        for (text, name) in ["Some_Name": "some_name", " a \n": "a", "@xqc": "xqc", "some-one": "some-one", "123": "123"] {
+            XCTAssertEqual(ChannelInput(text), .name(name), text)
+        }
+    }
+
+    func testLinks() {
+        for (text, url) in ["https://kick.com/a": "https://kick.com/a", "kick.com/a": "https://kick.com/a",
+                            "www.twitch.tv/A?x=1": "https://www.twitch.tv/a", "twitch.tv": "https://twitch.tv",
+                            "example.com:8080/v": "https://example.com:8080/v"] {
+            guard case .link(let link) = ChannelInput(text) else { XCTFail(text); continue }
+            XCTAssertEqual(link.playbackURL, url)
+        }
+    }
+
+    func testNonsense() {
+        for text in ["", " ", "a b", "@", "--", "ftp://a.b", "javascript:alert(1)", "file:///etc/hosts", "a/b", "стример",
+                     "https://", String(repeating: "a", count: 65)] {
+            XCTAssertNil(ChannelInput(text), text)
+        }
+    }
+}
+
 final class FailureTests: XCTestCase {
     func parse(_ json: String, errors: String = "") -> Result<StreamInfo, Failure> {
         StreamInfo.parse(Data(json.utf8), errors: Data(errors.utf8))
@@ -152,6 +176,7 @@ final class FailureTests: XCTestCase {
         let all: [Failure] = [.offline, .unsupportedSite, .qualityGone, .streamlink(""), .streamlinkMissing, .ffmpegMissing,
                               .pythonMissing, .iinaMissing, .iinaDidNotStart, .browserAccessDenied(browser: "Safari"),
                               .unsupportedBrowser(nil), .noLink(browser: "Safari"), .notWebLink, .notChannel, .channelNotFound("a"),
+                              .channelNotLive(NameSearch(name: "a", twitch: ChannelInfo(channel: Channel(.twitch, "a")!, status: .offline), kick: nil)),
                               .streamEnded, .connectionLost]
         defer { Language.current = .en }
         for failure in all {

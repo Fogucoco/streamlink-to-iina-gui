@@ -185,6 +185,29 @@ final class NameSearchTests: XCTestCase {
     }
 }
 
+final class OpeningTests: XCTestCase {
+    private func search(_ t: ChannelInfo.Status, _ k: ChannelInfo.Status) -> NameSearch {
+        NameSearch(name: "a", twitch: ChannelInfo(channel: twitch("a"), status: t), kick: ChannelInfo(channel: kick("a"), status: k))
+    }
+
+    func testOpensWhereTheChannelIsLive() {
+        XCTAssertEqual(search(live(1), .offline).opening, .take(ChannelInfo(channel: twitch("a"), status: live(1))))
+        XCTAssertEqual(search(.missing, live(nil)).opening, .take(ChannelInfo(channel: kick("a"), status: live(nil))))
+        XCTAssertEqual(search(.offline, .banned(permanently: false)).opening, .notFound)
+        guard case .choose(let both) = search(live(1), live(2)).opening else { return XCTFail() }
+        XCTAssertEqual(both.count, 2)
+    }
+
+    func testDoesNotGuessWithoutAnAnswer() {
+        guard case .chooseBlindly(let sites) = search(live(1), .unknown).opening else { return XCTFail() }
+        XCTAssertEqual(sites.map(\.channel), [twitch("a"), kick("a")])
+    }
+
+    func testSummary() {
+        XCTAssertEqual(search(.offline, .missing).summary, "Twitch: offline\nKick: doesn’t exist")
+    }
+}
+
 final class FavoritesTests: XCTestCase {
     private let suite = "s2i-favorites-test"
     private var defaults: UserDefaults { UserDefaults(suiteName: suite)! }
