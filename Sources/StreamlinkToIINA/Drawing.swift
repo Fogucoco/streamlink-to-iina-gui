@@ -58,17 +58,19 @@ enum Drawing {
             let empty = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!), launches: Launches(UserDefaults(suiteName: suite)!))
             let favorites = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!), launches: Launches(UserDefaults(suiteName: suite)!))
             favorites.preview(sampleChannels, at: sampleTime)
-            for (name, model, field, tip) in [
-                ("input", empty, "", false), ("input-tip", empty, "", true), ("favorites", favorites, nil, false),
-                ("favorites-tip", favorites, nil, true), ("favorites-field", favorites, "some_channel", true),
-            ] as [(String, FavoritesModel, String?, Bool)] {
+            for (name, model, field, tip, leaving) in [
+                ("input", empty, "", false, false), ("input-tip", empty, "", true, false), ("favorites", favorites, nil, false, false),
+                ("favorites-tip", favorites, nil, true, false), ("favorites-field", favorites, "some_channel", true, false),
+                ("favorites-leaving", favorites, nil, true, true),
+            ] as [(String, FavoritesModel, String?, Bool, Bool)] {
                 let stream = StreamModel(typed: true, favorites: model)
-                stream.preview(.input, tip: tip, field: field)
+                stream.preview(.input, tip: tip, leaving: leaving, field: field)
                 try save(StreamView(model: stream, close: {}), to: "\(folder)/\(name)-\(language).png")
             }
             for (name, setUp) in [
                 ("loading", { $0.preview(.lookingUp, title: "some_channel", tip: true) }),
                 ("choosing", { $0.preview(.choosing, title: "some_channel – A long stream title", qualities: qualities, tip: true) }),
+                ("choosing-leaving", { $0.preview(.choosing, title: "some_channel", qualities: qualities, tip: true, leaving: true) }),
                 ("loading-long", { $0.preview(.lookingUp, title: longTitle) }),
                 ("choosing-long", { $0.preview(.choosing, title: longTitle, qualities: qualities) }),
                 ("choosing-short", { $0.preview(.choosing, title: "some_channel", qualities: qualities) }),

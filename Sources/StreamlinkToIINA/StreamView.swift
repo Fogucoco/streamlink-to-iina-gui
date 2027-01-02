@@ -20,6 +20,7 @@ struct StreamView: View {
         .padding(20)
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
+        .animation(.easeInOut(duration: 0.25), value: model.isChatTipLeaving)
     }
 
     // MARK: Favorites and the field
@@ -48,11 +49,11 @@ struct StreamView: View {
                     PlusButton(action: model.openField)
                         // Escape closes the window, as it did with the field.
                         .background(Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true))
-                    if model.showsChatTip { PluginTip(hide: model.hideChatTip) }
+                    if model.showsChatTip { PluginTip(isLeaving: model.isChatTipLeaving, hide: model.hideChatTip) }
                 }
             }
             // Without favorites the field is always there, so the recommendation gets a line of its own.
-            if favorites.isEmpty && model.showsChatTip { PluginTip(hide: model.hideChatTip) }
+            if favorites.isEmpty && model.showsChatTip { PluginTip(isLeaving: model.isChatTipLeaving, hide: model.hideChatTip) }
         }
     }
 
@@ -72,7 +73,7 @@ struct StreamView: View {
                         .disabled(model.isOpening)
                 }
                 if model.phase == .choosing && !model.isTyped && model.showsChatTip {
-                    PluginTip(isNarrow: true, hide: model.hideChatTip)
+                    PluginTip(isNarrow: true, isLeaving: model.isChatTipLeaving, hide: model.hideChatTip)
                 } else {
                     Spacer(minLength: 0)
                 }

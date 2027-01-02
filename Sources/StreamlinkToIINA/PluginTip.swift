@@ -5,27 +5,14 @@ import SwiftUI
 struct PluginTip: View {
     /// Leaves out "Get…" where there is no room for it. All of the strip can be clicked anyway.
     var isNarrow = false
+    /// Says that the recommendation is gone for good, before it disappears.
+    let isLeaving: Bool
     let hide: () -> Void
     @State private var isOpen = false
 
     var body: some View {
         HStack(spacing: 7) {
-            Button { isOpen = true } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 12)).foregroundStyle(.secondary)
-                    Text(tr("Chat beside the video", "Чат рядом с видео")).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if !isNarrow { Text(tr("Get…", "Подробнее…")).foregroundStyle(Color.accentColor) }
-                }
-                .contentShape(Rectangle())
-            }
-            .help(tr("The IINA Stream Chat plugin", "Плагин IINA Stream Chat"))
-            Button(action: hide) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-                    .frame(width: 14, height: 14).contentShape(Rectangle())
-            }
-            .help(tr("Don’t show again. You can turn it on again in Settings.", "Больше не показывать. Включить снова можно в настройках."))
-            .accessibilityLabel(tr("Don’t show again", "Больше не показывать"))
+            if isLeaving { farewell } else { recommendation }
         }
         .font(.callout)
         .buttonStyle(.plain)
@@ -33,6 +20,43 @@ struct PluginTip: View {
         .frame(height: isNarrow ? 22 : 28)
         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
         .popover(isPresented: $isOpen, arrowEdge: .bottom) { PluginCard() }
+    }
+
+    private var farewell: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "checkmark").font(.system(size: 11, weight: .medium))
+            Text(isNarrow ? tr("Won’t appear again", "Больше не появится")
+                 : tr("Won’t appear again. Settings can bring it back.", "Больше не появится. Вернуть – в настройках."))
+                .lineLimit(1).minimumScaleFactor(0.9)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.secondary)
+        .help(tr("You can turn it on again in Settings", "Включить снова можно в настройках"))
+        .onAppear {
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+                .announcement: tr("Won’t appear again", "Больше не появится"),
+                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ])
+        }
+    }
+
+    @ViewBuilder private var recommendation: some View {
+        Button { isOpen = true } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(tr("Chat beside the video", "Чат рядом с видео")).lineLimit(1)
+                Spacer(minLength: 4)
+                if !isNarrow { Text(tr("Get…", "Подробнее…")).foregroundStyle(Color.accentColor) }
+            }
+            .contentShape(Rectangle())
+        }
+        .help(tr("The IINA Stream Chat plugin", "Плагин IINA Stream Chat"))
+        Button(action: hide) {
+            Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(width: 14, height: 14).contentShape(Rectangle())
+        }
+        .help(tr("Don’t show again", "Больше не показывать"))
+        .accessibilityLabel(tr("Don’t show again", "Больше не показывать"))
     }
 }
 

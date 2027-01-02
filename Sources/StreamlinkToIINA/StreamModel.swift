@@ -32,6 +32,8 @@ final class StreamModel: ObservableObject {
     @Published private(set) var isOpening = false
     @Published var selection: String?
     @Published private(set) var showsChatTip = false
+    /// The recommendation was just hidden, and its place says for a moment that it won't come back.
+    @Published private(set) var isChatTipLeaving = false
 
     /// The link was typed, so the window stays open after an error.
     private(set) var isTyped: Bool
@@ -58,12 +60,20 @@ final class StreamModel: ObservableObject {
         phase = typed ? .input : .readingTab
     }
 
-    func refreshChatTip() { showsChatTip = settings.showsChatTip && !ChatPlugin.isInstalled() }
+    func refreshChatTip() {
+        guard !isChatTipLeaving else { return }
+        showsChatTip = settings.showsChatTip && !ChatPlugin.isInstalled()
+    }
 
     /// The same switch as in the Settings window.
     func hideChatTip() {
         settings.showsChatTip = false
+        isChatTipLeaving = true
         onChatTipHidden?()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            self?.isChatTipLeaving = false
+            self?.refreshChatTip()
+        }
     }
 
     // MARK: Favorites
@@ -327,7 +337,7 @@ final class StreamModel: ObservableObject {
     }
 
     /// Fixed states for the screenshots of `--render-ui`.
-    func preview(_ phase: Phase, title: String = "", qualities: [String] = [], tip: Bool = false,
+    func preview(_ phase: Phase, title: String = "", qualities: [String] = [], tip: Bool = false, leaving: Bool = false,
                  link: String? = nil, field: String? = nil, quality: String = "best") {
         request = QualityRequest(quality)
         self.link = link.flatMap(StreamLink.init)
@@ -338,5 +348,6 @@ final class StreamModel: ObservableObject {
         self.qualities = Qualities.sorted(qualities)
         selection = self.qualities.dropFirst().first?.name
         showsChatTip = tip
+        isChatTipLeaving = leaving
     }
 }
