@@ -92,6 +92,11 @@ enum Drawing {
             for (name, showsSteps) in [("plugin", false), ("plugin-steps", true)] {
                 try save(PluginCard(showsSteps: showsSteps), to: "\(folder)/\(name)-\(language).png")
             }
+            for (name, missing) in [("missing", [.iina, .ffmpeg]), ("missing-all", [.iina, .streamlink, .ffmpeg]),
+                                    ("missing-python", [.python]), ("missing-none", [])] as [(String, Set<Dependency>)] {
+                let model = DependencyModel(missing: missing, hasHomebrew: name != "missing-all")
+                try save(DependencyView(model: model, proceed: {}), to: "\(folder)/\(name)-\(language).png")
+            }
             try save(SettingsWindowController.makeResetAlert(), to: "\(folder)/reset-\(language).png")
             for (name, trouble) in [
                 ("trouble-nodata", .noData), ("trouble-connecting", .connecting(attempt: 3, total: 8)),

@@ -273,20 +273,31 @@ final class FinderTests: FolderTestCase {
         XCTAssertTrue(ChatPlugin.isInstalled(in: folder))
     }
 
+    func testInstallCommand() {
+        XCTAssertEqual(Dependency.installCommand(for: [.ffmpeg, .iina, .streamlink]),
+                       "brew install streamlink ffmpeg && brew install --cask iina")
+        XCTAssertEqual(Dependency.installCommand(for: [.iina]), "brew install --cask iina")
+        XCTAssertEqual(Dependency.installCommand(for: [.python]), "brew install python")
+        XCTAssertNil(Dependency.installCommand(for: []))
+    }
+
     func testTools() throws {
         var finder = ToolFinder()
         finder.binDirs = [folder + "/bin"]
         finder.appDirs = [folder + "/apps"]
         finder.extraPythons = []
         XCTAssertEqual(finder.all(), .failure(.streamlinkMissing))
+        XCTAssertEqual(finder.missing(), [.iina, .streamlink, .ffmpeg], "Python comes with streamlink")
         let streamlink = try file("bin/streamlink", "#!/usr/bin/python3\n", executable: true)
         XCTAssertEqual(finder.all(), .failure(.iinaMissing))
         let iina = try file("apps/IINA.app/Contents/MacOS/iina-cli", "", executable: true)
         XCTAssertEqual(finder.all(), .failure(.ffmpegMissing))
         let ffmpeg = try file("bin/ffmpeg", "", executable: true)
         XCTAssertEqual(finder.all(), .failure(.pythonMissing), "the system stub must not be used")
+        XCTAssertEqual(finder.missing(), [.python])
         let brew = try file("bin/python3", "", executable: true)
         XCTAssertEqual(finder.all(), .success(Tools(streamlink: streamlink, ffmpeg: ffmpeg, python: brew, iinaCLI: iina)))
+        XCTAssertEqual(finder.missing(), [])
         let own = try file("venv/bin/python", "", executable: true)
         try file("bin/streamlink", "#!\(own) -I\nimport x\n", executable: true)
         XCTAssertEqual(finder.python(streamlink: streamlink), own)

@@ -59,6 +59,43 @@ public struct ToolFinder {
     }
 }
 
+/// A program that the user has to install.
+public enum Dependency: String, CaseIterable {
+    case iina, streamlink, ffmpeg, python
+
+    public var name: String {
+        switch self {
+        case .iina: return "IINA"
+        case .python: return "Python"
+        default: return rawValue
+        }
+    }
+
+    /// One Homebrew command for everything in `missing`. nil if nothing is.
+    public static func installCommand(for missing: Set<Dependency>) -> String? {
+        let formulas = allCases.filter { $0 != .iina && missing.contains($0) }.map(\.rawValue)
+        var commands: [String] = []
+        if !formulas.isEmpty { commands.append("brew install " + formulas.joined(separator: " ")) }
+        if missing.contains(.iina) { commands.append("brew install --cask iina") }
+        return commands.isEmpty ? nil : commands.joined(separator: " && ")
+    }
+}
+
+extension ToolFinder {
+    public func missing() -> Set<Dependency> {
+        let streamlink = streamlink()
+        var missing: Set<Dependency> = []
+        if iinaCLI() == nil { missing.insert(.iina) }
+        if streamlink == nil { missing.insert(.streamlink) }
+        if ffmpeg() == nil { missing.insert(.ffmpeg) }
+        // Homebrew installs Python together with streamlink, so it isn't worth a word before that.
+        if streamlink != nil, python(streamlink: streamlink) == nil { missing.insert(.python) }
+        return missing
+    }
+
+    public func hasHomebrew() -> Bool { inBin("brew") != nil }
+}
+
 public struct Tools: Equatable {
     public let streamlink, ffmpeg, python, iinaCLI: String
 
