@@ -39,8 +39,16 @@ public struct Quality: Equatable, Hashable, Comparable {
 
     public func isSame(as other: Quality) -> Bool { name == other.name || twin == other.name }
 
-    /// The name without an fps of 30, which sites leave out or not.
-    var limits: (lowest: String, highest: String) { ("\(height)p\(fps == 30 ? "" : "\(fps)")", "\(height)p\(fps)") }
+    /// The settings have only heights: "720p" means 720p60 if there is one.
+    private var isAnyFps: Bool { name.wholeMatch(of: /\d+p/) != nil }
+
+    /// Whether this is what the user has asked for, and not a replacement.
+    public func satisfies(_ wanted: Quality) -> Bool {
+        wanted.isAnyFps ? isVideoWithHeight && height == wanted.height : isSame(as: wanted)
+    }
+
+    /// Every name that satisfies a height, the best one first.
+    var names: [String] { isAnyFps ? ["60", "50", "48", "", "30", "25", "24"].map { name + $0 } : [name] }
 
     func isAtMost(_ other: Quality) -> Bool { rank <= other.rank }
 }
@@ -60,9 +68,11 @@ public enum Qualities {
     public static func preselected(from available: [Quality], last: String?, otherwise: MissingQuality = .lower) -> Quality? {
         guard let last else { return available.first }
         let wanted = Quality(last)
-        if let same = available.first(where: wanted.isSame) { return same }
+        if let same = available.first(where: { $0.satisfies(wanted) }) { return same }
         let video = available.filter(\.isVideoWithHeight)
         guard wanted.isVideoWithHeight, !video.isEmpty else { return available.first }
+        // The same picture with another frame rate is closer than any other height.
+        if let sameHeight = video.first(where: { $0.height == wanted.height }) { return sameHeight }
         switch otherwise {
         case .lower, .ask: return video.first { $0.isAtMost(wanted) } ?? video.last
         case .higher: return video.last { wanted.isAtMost($0) } ?? video.first
@@ -95,10 +105,11 @@ public struct QualityRequest: Equatable {
         hasReplacement = false
     }
 
+    /// `name` is one of `Preferences.qualities`.
     public init(_ name: String, otherwise: MissingQuality) {
         self.name = name
         let quality = Quality(name)
-        let names = [name, quality.twin].compactMap { $0 }.joined(separator: ",")
+        let names = quality.names.joined(separator: ",")
         hasReplacement = name != "best" && otherwise != .ask
         switch otherwise {
         case _ where name == "best", .ask:
@@ -106,9 +117,9 @@ public struct QualityRequest: Equatable {
         case .lower where quality.isVideoWithHeight:
             // Without the higher ones, "best" is the next lower one. If nothing is left, streamlink has only the
             // "unfiltered" names.
-            (streams, options) = ("\(names),best,worst-unfiltered", ["--stream-sorting-excludes", ">\(quality.limits.highest)"])
+            (streams, options) = ("\(names),best,worst-unfiltered", ["--stream-sorting-excludes", ">\(name)60"])
         case .higher where quality.isVideoWithHeight:
-            (streams, options) = ("\(names),worst,best-unfiltered", ["--stream-sorting-excludes", "<\(quality.limits.lowest)"])
+            (streams, options) = ("\(names),worst,best-unfiltered", ["--stream-sorting-excludes", "<\(name)"])
         default:
             (streams, options) = ("\(names),best", [])
         }

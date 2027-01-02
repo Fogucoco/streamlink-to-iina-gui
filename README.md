@@ -87,7 +87,7 @@ After playback starts, the app has no window and no icon. It quits by itself whe
 
 Click the gear under your favorites, or choose **Streamlink to IINA > Settings…** (⌘,) while a window of the app is open.
 
-- **Default quality:** with **Manual**, the app shows the list of qualities for every stream, with your last choice selected. With any other setting, streams start at once in that quality, and picking another one counts for that stream only.
+- **Default quality:** with **Manual**, the app shows the list of qualities for every stream, with your last choice selected. With any other setting, streams start at once in that quality, with 60 frames per second if the stream has them, and picking another one counts for that stream only.
 - **If not available:** (not for **Manual** and **Best**) what to do if a stream doesn't have that quality: play the next lower, the next higher or the best one, or show the list.
 - **Recommend the IINA Stream Chat plugin:** the "Chat beside the video" line. It is never shown while the plugin is installed.
 - **Offer updates:** see [Updates](#updates).

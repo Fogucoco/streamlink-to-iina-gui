@@ -254,7 +254,7 @@ final class StreamModel: ObservableObject {
                         case .success(let info):
                             self.show(info)
                             guard playsAtOnce, let wanted = self.settings.request, let name = self.selection else { return }
-                            if wanted == .best || wanted.hasReplacement || info.qualities.contains(where: Quality(wanted.name).isSame) {
+                            if wanted == .best || wanted.hasReplacement || info.qualities.contains(where: { $0.satisfies(Quality(wanted.name)) }) {
                                 self.start(QualityRequest(name))
                             }
                         }

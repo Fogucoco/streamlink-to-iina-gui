@@ -77,8 +77,8 @@ enum Drawing {
                 ("choosing-favorite", { $0.preview(.choosing, title: longTitle, qualities: qualities, link: "https://www.twitch.tv/north_fox") }),
                 ("choosing-channel", { $0.preview(.choosing, title: "other", qualities: qualities, link: "https://kick.com/other") }),
                 ("starting", { $0.preview(.starting, title: "some_channel") }),
-                ("starting-fixed", { $0.preview(.starting, title: longTitle, link: "https://www.twitch.tv/north_fox", quality: "1080p60") }),
-                ("starting-found", { $0.preview(.starting, title: "some_channel", quality: "160p", found: "160p30") }),
+                ("starting-fixed", { $0.preview(.starting, title: longTitle, link: "https://www.twitch.tv/north_fox", quality: "1080p") }),
+                ("starting-found", { $0.preview(.starting, title: "some_channel", quality: "720p", found: "720p60") }),
                 ("starting-other", { $0.preview(.starting, title: "some_channel", quality: "160p", found: "1080p60") }),
                 ("starting-manual", { $0.preview(.starting, title: "some_channel", quality: "480p30", manual: true) }),
             ] as [(String, (StreamModel) -> Void)] {
@@ -86,7 +86,7 @@ enum Drawing {
                 setUp(model)
                 try save(StreamView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
             }
-            for (name, quality) in [("settings", nil), ("settings-fixed", "720p60")] as [(String, String?)] {
+            for (name, quality) in [("settings", nil), ("settings-fixed", "720p")] as [(String, String?)] {
                 let settings = Preferences(UserDefaults(suiteName: suite)!)
                 settings.fixedQuality = quality
                 try save(SettingsView(model: SettingsModel(settings: settings, offersUpdates: true, setUpdates: { _ in }), version: "1.2.3"),
