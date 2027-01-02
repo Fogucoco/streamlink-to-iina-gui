@@ -36,7 +36,7 @@ struct UpdateView: View {
                     Text(tr("You have \(model.current)", "У вас \(model.current)")).font(.callout).foregroundStyle(.secondary)
                 }
             }
-            VStack(alignment: .leading, spacing: 5) {
+            Card { VStack(alignment: .leading, spacing: 5) {
                 ForEach(model.points, id: \.self) { point in
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Text("•")
@@ -47,8 +47,7 @@ struct UpdateView: View {
             }
             .font(.callout)
             .padding(11)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+            }
             if let stream = model.stream { streamLine(stream.name, isReady: stream.isReady) }
             if let progress = model.progress {
                 HStack(spacing: 10) {

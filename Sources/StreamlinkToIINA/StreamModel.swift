@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import StreamCore
 
 /// The state of one window, from the link to the start of playback.
@@ -19,12 +19,17 @@ final class StreamModel: ObservableObject {
     }
 
     @Published private(set) var phase: Phase
-    @Published var text = ""
+    @Published var text = "" { didSet { if text != oldValue { hint = nil } } }
+    /// What is wrong with the text in the field.
+    @Published private(set) var hint: String?
     /// The field is hidden behind the plus button. Without favorites it is always shown.
     @Published private(set) var isFieldOpen = false
     /// A name is being looked up on Twitch and Kick.
     @Published private(set) var isSearching = false
-    @Published private(set) var title = ""
+    /// For IINA's window.
+    private(set) var title = ""
+    /// For this one.
+    @Published private(set) var caption = Caption(name: "")
     @Published private(set) var qualities: [Quality] = []
     /// What is being started.
     @Published private(set) var request = QualityRequest.best
@@ -34,6 +39,8 @@ final class StreamModel: ObservableObject {
     @Published private(set) var isManual = false
     /// The quality comes from the list, so there is no reason to offer another one.
     @Published private(set) var isPicked = false
+    /// The stream is there. It may still wait for an answer about an update.
+    @Published private(set) var isLoaded = false
     /// Data arrives and IINA is opening, so it is too late for another quality.
     @Published private(set) var isOpening = false
     @Published var selection: String?
@@ -112,9 +119,9 @@ final class StreamModel: ObservableObject {
             search(name) { [weak self] search in
                 switch search.favorite {
                 case .take(let info): self?.finishAdding([info])
-                case .choose(let infos): self?.ask(.favorite(search.name, infos)) { self?.finishAdding($0) }
+                case .choose(let infos): self?.ask(.init(purpose: .favorite, name: search.name, channels: infos)) { self?.finishAdding($0) }
                 case .chooseBlindly(let infos):
-                    self?.ask(.favoriteBlindly(search.name, infos, silent: search.silent)) { self?.finishAdding($0) }
+                    self?.ask(.init(purpose: .favorite, name: search.name, channels: infos, silent: search.silent)) { self?.finishAdding($0) }
                 case .notFound: self?.fail(.channelNotFound(search.name))
                 }
             }
@@ -154,6 +161,7 @@ final class StreamModel: ObservableObject {
     func readTab(_ source: Source) {
         phase = .readingTab
         title = source.name
+        caption = Caption(name: source.name, icon: "globe")
         let current = nextAttempt()
         do {
             process = try Browser.readTab(of: source.bundleID, name: source.name) { [weak self] result in
@@ -186,8 +194,9 @@ final class StreamModel: ObservableObject {
             search(name) { [weak self] search in
                 switch search.opening {
                 case .take(let info): self?.open(info)
-                case .choose(let infos): self?.ask(.open(search.name, infos)) { self?.open($0[0]) }
-                case .chooseBlindly(let infos): self?.ask(.openBlindly(search.name, infos, silent: search.silent)) { self?.open($0[0]) }
+                case .choose(let infos): self?.ask(.init(purpose: .open, name: search.name, channels: infos)) { self?.open($0[0]) }
+                case .chooseBlindly(let infos):
+                    self?.ask(.init(purpose: .open, name: search.name, channels: infos, silent: search.silent)) { self?.open($0[0]) }
                 case .notFound: self?.fail(search.found.isEmpty ? .channelNotFound(search.name) : .channelNotLive(search))
                 }
             }
@@ -206,6 +215,7 @@ final class StreamModel: ObservableObject {
 
     private func open(_ info: ChannelInfo) {
         guard let link = StreamLink(info.channel.url) else { return }
+        if info.status != .unknown { favorites.remember(info) }
         begin(link, title: Self.title(info.name ?? info.channel.name, info.status))
     }
 
@@ -214,13 +224,25 @@ final class StreamModel: ObservableObject {
         self.link = link
         isManual = settings.request == nil
         LogStore.shared.write("link: \(link.original)")
+        if let channel = link.channel {
+            Task { [weak self] in
+                await self?.favorites.learn(channel)
+                self?.updateCaption()
+            }
+        }
         if let title = title ?? link.channel.map(knownTitle) {
             self.title = title
+            updateCaption()
             if let request = request ?? settings.request { start(request) } else { lookUp() }
         } else {
             self.title = link.fallbackTitle
+            updateCaption()
             lookUp(playsAtOnce: true)   // only the list comes with a title
         }
+    }
+
+    private func updateCaption() {
+        if let link { caption = favorites.caption(link, title: title) }
     }
 
     private func knownTitle(_ channel: Channel) -> String {
@@ -268,6 +290,7 @@ final class StreamModel: ObservableObject {
 
     private func show(_ info: StreamInfo) {
         if let title = info.title { self.title = title }
+        updateCaption()
         qualities = info.qualities
         preselected = settings.preselected(from: info.qualities)?.name
         selection = preselected
@@ -294,6 +317,7 @@ final class StreamModel: ObservableObject {
         isPicked = isListed
         self.request = request
         found = nil
+        isLoaded = false
         phase = .starting
         do {
             session = try play(link, request, title) { [weak self] event in
@@ -301,6 +325,8 @@ final class StreamModel: ObservableObject {
                 switch event {
                 case .quality(let name):
                     self.found = Quality(name)
+                case .ready:
+                    self.isLoaded = true
                 case .started:
                     self.isOpening = true
                     // Normally .opened follows at once. Don't wait for it forever.
@@ -311,7 +337,7 @@ final class StreamModel: ObservableObject {
                     self.lookUp()
                 case .failed(let failure):
                     self.fail(failure)
-                case .ready, .trouble, .moving, .ended, .finished:
+                case .trouble, .moving, .ended, .finished:
                     return false
                 }
                 return true
@@ -342,6 +368,7 @@ final class StreamModel: ObservableObject {
 
     private func nextAttempt() -> Int {
         attempt += 1
+        hint = nil
         let quitsPlayer = isOpening
         isOpening = false
         isSearching = false
@@ -363,12 +390,20 @@ final class StreamModel: ObservableObject {
             phase = .input
             favorites.show()
         }
-        onFailure?(failure)
+        if phase == .input, isFieldOpen || favorites.isEmpty, let hint = failure.hint {
+            self.hint = hint
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+                .announcement: hint, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
+        } else {
+            onFailure?(failure)
+        }
     }
 
     /// Fixed states for the screenshots of `--render-ui`.
     func preview(_ phase: Phase, title: String = "", qualities: [String] = [], tip: Bool = false, leaving: Bool = false,
-                 link: String? = nil, field: String? = nil, quality: String = "best", found: String? = nil, picked: Bool = false) {
+                 link: String? = nil, field: String? = nil, hint: String? = nil, quality: String = "best", found: String? = nil,
+                 picked: Bool = false, loaded: Bool = false, opening: Bool = false) {
         request = QualityRequest(quality, otherwise: picked ? .ask : .lower)
         self.found = found.map(Quality.init)
         isPicked = picked
@@ -377,6 +412,10 @@ final class StreamModel: ObservableObject {
         isFieldOpen = field != nil
         self.phase = phase
         self.title = title
+        caption = self.link.map { favorites.caption($0, title: title) } ?? Caption(name: title, icon: phase == .readingTab ? "globe" : "play.rectangle")
+        isLoaded = loaded
+        isOpening = opening
+        self.hint = hint
         self.qualities = Qualities.sorted(qualities)
         selection = self.qualities.dropFirst().first?.name
         showsChatTip = tip

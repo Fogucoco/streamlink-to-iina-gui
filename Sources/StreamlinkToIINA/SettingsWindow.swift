@@ -46,52 +46,63 @@ struct SettingsView: View {
     var version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     var askToReset: () -> Void = {}
 
+    /// A replacement needs a fixed quality that a stream may not have.
+    private var hasReplacement: Bool { model.fixedQuality != nil && model.fixedQuality != "best" }
+
+    private func row(_ label: some View, @ViewBuilder control: () -> some View) -> some View {
+        HStack(spacing: 10) {
+            label
+            Spacer(minLength: 0)
+            control()
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+    }
+
+    private func toggle(_ label: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(label, isOn: isOn).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                GridRow {
-                    Text(tr("Default quality:", "Качество:")).gridColumnAlignment(.trailing)
+        WindowBody {
+            Card {
+                row(Text(tr("Default quality", "Качество")).accessibilityHidden(true)) {
                     Picker(tr("Default quality", "Качество"), selection: $model.fixedQuality) {
                         Text(tr("Manual", "Вручную")).tag(String?.none)
                         Divider()
                         ForEach(Preferences.qualities, id: \.self) { Text(Quality($0).label).tag(String?.some($0)) }
                     }
-                    .help(tr("Manual: you pick from the list of qualities for every stream",
-                             "Вручную: для каждой трансляции вы выбираете из списка качеств"))
+                    .labelsHidden().fixedSize()
                 }
-                GridRow {
-                    Text(tr("If not available:", "Если его нет:"))
+                .help(tr("Manual: you pick from the list of qualities for every stream",
+                         "Вручную: для каждой трансляции вы выбираете из списка качеств"))
+                RowDivider(inset: 12)
+                row(Text(tr("If not available", "Если его нет")).accessibilityHidden(true).foregroundStyle(hasReplacement ? .primary : .secondary)) {
                     Picker(tr("If not available", "Если его нет"), selection: $model.missingQuality) {
                         ForEach(MissingQuality.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
-                    .disabled(model.fixedQuality == nil || model.fixedQuality == "best")
+                    .labelsHidden().fixedSize()
+                    .disabled(!hasReplacement)
                 }
             }
-            .labelsHidden()
-            .fixedSize()
-            Divider()
-            HStack(spacing: 6) {
-                Toggle(tr("Recommend the IINA Stream Chat plugin", "Предлагать плагин IINA Stream Chat"), isOn: $model.showsChatTip)
-                    .labelsHidden()
-                // Not in the toggle's label, where a click on the link would switch the toggle.
-                Text(LocalizedStringKey(tr("Recommend the [IINA Stream Chat](\(ChatPlugin.page)) plugin",
-                                           "Предлагать плагин [IINA Stream Chat](\(ChatPlugin.page))")))
-                    .accessibilityHidden(true)
+            Card {
+                // The link is not a part of the switch, where a click on it would change the setting.
+                row(Text(LocalizedStringKey(tr("Recommend [IINA Stream Chat](\(ChatPlugin.page))", "Предлагать [IINA Stream Chat](\(ChatPlugin.page))")))) {
+                    toggle(tr("Recommend the IINA Stream Chat plugin", "Предлагать плагин IINA Stream Chat"), $model.showsChatTip)
+                }
+                .help(tr("“Chat beside the video”, while the plugin is not installed", "«Чат рядом с видео», пока плагин не установлен"))
+                RowDivider(inset: 12)
+                row(Text(tr("Offer updates", "Предлагать обновления")).accessibilityHidden(true)) {
+                    Button(tr("Check Now", "Проверить")) { NSApp.sendAction(#selector(AppDelegate.checkForUpdates(_:)), to: nil, from: nil) }
+                        .help(tr("Look for a new version", "Проверить, есть ли новая версия"))
+                    toggle(tr("Offer updates", "Предлагать обновления"), $model.offersUpdates)
+                }
+                .help(tr("Looks for a new version once a day and asks before installing it",
+                         "Раз в день проверяет, есть ли новая версия, и спрашивает, прежде чем установить её"))
             }
-            .help(tr("“Chat beside the video”, while the plugin is not installed", "«Чат рядом с видео», пока плагин не установлен"))
-            HStack {
-                Toggle(tr("Offer updates", "Предлагать обновления"), isOn: $model.offersUpdates)
-                    .help(tr("Looks for a new version once a day and asks before installing it",
-                             "Раз в день проверяет, есть ли новая версия, и спрашивает, прежде чем установить её"))
-                Spacer()
-                Button(tr("Check Now", "Проверить")) { NSApp.sendAction(#selector(AppDelegate.checkForUpdates(_:)), to: nil, from: nil) }
-                    .help(tr("Look for a new version", "Проверить, есть ли новая версия"))
-            }
-            Divider()
             Button(action: askToReset) {
                 Text(tr("Reset Settings…", "Сбросить настройки…")).frame(maxWidth: .infinity)
             }
-            Divider()
             HStack(spacing: 16) {
                 FooterLink(url: Self.project) { GitHubMark(); Text("Star") }
                 FooterLink(url: Self.project.appendingPathComponent("issues/new/choose")) {
@@ -104,9 +115,6 @@ struct SettingsView: View {
             }
             .font(.callout)
         }
-        .padding(20)
-        .frame(width: 400, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -169,29 +177,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func askToReset() {
         guard let window, window.attachedSheet == nil else { return }
-        let alert = Self.makeResetAlert()
-        alert.beginSheetModal(for: window) { [self] response in
-            guard response == .alertFirstButtonReturn else { return }
+        Sheet.present(on: window, { ResetView(answer: $0) }, completion: { [self] (answer: ResetView.Answer) in
+            guard case .reset(let order) = answer else { return }
             LogStore.shared.write("settings: reset")
             model.reset()
-            if alert.suppressionButton?.state == .on { onResetOrder() }
-        }
-    }
-
-    static func makeResetAlert() -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = tr("Reset settings?", "Сбросить настройки?")
-        alert.informativeText = tr(
-            "Quality and the plugin recommendation go back to how they were after installation. Your favorite channels stay.",
-            "Качество и рекомендация плагина станут такими, как после установки. Каналы в избранном останутся.")
-        alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = tr("Also reset the order of favorites", "Сбросить и порядок каналов в избранном")
-        alert.suppressionButton?.state = .on
-        let reset = alert.addButton(withTitle: tr("Reset", "Сбросить"))
-        reset.hasDestructiveAction = true
-        reset.keyEquivalent = ""
-        alert.addButton(withTitle: tr("Cancel", "Отмена")).keyEquivalent = "\r"
-        return alert
+            if order { onResetOrder() }
+        })
     }
 
     func windowWillClose(_ notification: Notification) {

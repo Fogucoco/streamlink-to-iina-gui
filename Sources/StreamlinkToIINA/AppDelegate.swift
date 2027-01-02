@@ -13,8 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var sessions: [String: PlayerSession] = [:]
     /// Sessions whose IINA is not open yet, and whether their stream is there.
     private var waiting: [String: (name: String, isReady: Bool)] = [:]
-    /// The question or the waiting window of a session whose stream has ended.
-    private var endDialogs: [String: Dialog] = [:]
+    /// The windows of sessions whose stream has ended.
     private var waitWindows: [String: WaitWindowController] = [:]
     /// Sessions with a stuck picture. nil: the user has hidden the window.
     private var troubleWindows: [String: TroubleWindowController?] = [:]
@@ -184,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func showDialog(_ failure: Failure, context: String? = nil) {
-        let dialog = Dialog(failure, context: context, offersWaiting: false) { [weak self] closed, _ in
+        let dialog = Dialog(failure, context: context) { [weak self] closed in
             self?.dialogs.removeAll { $0 === closed }
             self?.updatePresence()
         }
@@ -255,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 case .failed(let failure):
                     if !handled { self?.showDialog(failure, context: title) }     // the window is gone
                 case .trouble(let trouble):
-                    self?.showTrouble(trouble, id: files.id, title: title)
+                    self?.showTrouble(trouble, id: files.id, link: link, title: title)
                 case .moving:
                     self?.hideTrouble(files.id, showPlayer: true)
                 case .ended(let failure):
@@ -268,7 +267,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     self?.openWaiting()
                     self?.players[files.id] = nil
                     self?.hideTrouble(files.id)
-                    self?.endDialogs.removeValue(forKey: files.id)?.dismiss()
                     self?.waitWindows[files.id]?.close()
                     self?.updatePresence()
                 }
@@ -305,9 +303,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.waitUntilStopped(attempts: attempts - 1, completion) }
     }
 
-    private func showTrouble(_ trouble: PlayerSession.Trouble, id: String, title: String) {
+    private func showTrouble(_ trouble: PlayerSession.Trouble, id: String, link: StreamLink, title: String) {
         if troubleWindows[id] == nil {
-            let controller = TroubleWindowController(title: title)
+            let controller = TroubleWindowController(caption: favorites.caption(link, title: title))
             controller.model.onTryNow = { [weak self] in self?.sessions[id]?.retryNow() }
             controller.model.onGiveUp = { [weak self] in self?.sessions[id]?.stop() }
             controller.onClosed = { [weak self] in
@@ -333,21 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Says that the stream is over and offers to wait for it. The IINA window stays as it is meanwhile.
     private func streamEnded(_ id: String, link: StreamLink, title: String, failure: Failure) {
-        let dialog = Dialog(failure, context: title, offersWaiting: true) { [weak self] _, choseWaiting in
-            guard let self else { return }
-            self.endDialogs[id] = nil
-            guard choseWaiting, self.sessions[id] != nil else {
-                self.sessions[id]?.stop()
-                return
-            }
-            self.waitForStream(id, link: link, title: title)
-        }
-        endDialogs[id] = dialog
-        dialog.show()
-    }
-
-    private func waitForStream(_ id: String, link: StreamLink, title: String) {
-        let controller = WaitWindowController(link: link, title: title)
+        let controller = WaitWindowController(link: link, caption: favorites.caption(link, title: title), failure: failure)
         var isBack = false
         controller.onClosed = { [weak self] in
             self?.waitWindows[id] = nil

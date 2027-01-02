@@ -62,15 +62,12 @@ struct DependencyView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline)
-            VStack(spacing: 0) {
+            Card {
                 ForEach(model.shown, id: \.self) { dependency in
-                    if dependency != model.shown.first { Divider().padding(.leading, 42) }
+                    if dependency != model.shown.first { RowDivider(inset: 42) }
                     row(dependency, isInstalled: !model.missing.contains(dependency))
                 }
             }
-            .background(Color(nsColor: .textBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.13)))
             if let command = model.command {
                 Text(model.hasHomebrew
                      ? tr("Run this in Terminal. The list updates by itself.", "Выполните это в Терминале. Список обновится сам.")

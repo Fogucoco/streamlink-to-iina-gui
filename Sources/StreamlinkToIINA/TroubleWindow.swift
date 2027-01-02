@@ -8,7 +8,7 @@ final class TroubleModel: ObservableObject {
     @Published private(set) var trouble = PlayerSession.Trouble.noData
     @Published private(set) var secondsLeft = 0
     @Published private(set) var canTryNow = false
-    let title: String
+    let caption: Caption
     var onTryNow: (() -> Void)?
     var onGiveUp: (() -> Void)?
 
@@ -16,7 +16,7 @@ final class TroubleModel: ObservableObject {
     private var manualFrom = Date()
     private var timer: Timer?
 
-    init(title: String) { self.title = title }
+    init(caption: Caption) { self.caption = caption }
 
     func update(_ trouble: PlayerSession.Trouble) {
         self.trouble = trouble
@@ -60,35 +60,55 @@ struct TroubleView: View {
     let close: () -> Void
 
     var body: some View {
-        ProgressCard(title: model.title, isBusy: true, status: status, detail: detail) {
-            TryNowButton(isEnabled: model.canTryNow, action: model.tryNow)
-            Spacer()
-            Button(tr("Hide", "Скрыть"), action: close).keyboardShortcut(.cancelAction)
-                .help(tr("The app keeps trying in the background", "Приложение продолжит попытки в фоне"))
-            Button(tr("Stop Trying", "Прекратить")) {
-                model.onGiveUp?()
-                close()
+        WindowBody {
+            CaptionView(caption: model.caption)
+            Card {
+                StepRow(state: isBusy ? .busy : .warning, text: status, detail: detail)
+                CardBar(parts: (1...attempts.total).map { $0 <= attempts.used ? 1 : 0 })
             }
-            .help(tr("Don’t reconnect any more", "Больше не переподключаться"))
+            HStack {
+                TryNowButton(isEnabled: model.canTryNow, action: model.tryNow)
+                Spacer()
+                Button(tr("Hide", "Скрыть"), action: close).keyboardShortcut(.cancelAction)
+                    .help(tr("The app keeps trying in the background", "Приложение продолжит попытки в фоне"))
+                Button(tr("Stop Trying", "Прекратить")) {
+                    model.onGiveUp?()
+                    close()
+                }
+                .help(tr("Don’t reconnect any more", "Больше не переподключаться"))
+            }
+        }
+    }
+
+    private var isBusy: Bool {
+        if case .retry = model.trouble { return false }
+        return true
+    }
+
+    /// The bar is there from the start, so that the window keeps its size.
+    private var attempts: (used: Int, total: Int) {
+        switch model.trouble {
+        case .noData: return (0, 8)
+        case .connecting(let attempt, let total): return (attempt, max(1, total))
+        case .retry(let attempt, let total, _): return (attempt - 1, max(1, total))
         }
     }
 
     private var status: String {
         switch model.trouble {
-        case .noData: return tr("The stream sends no data. Waiting for the connection…", "Данные не приходят. Жду, пока связь вернётся…")
-        case .connecting: return tr("Connecting to the stream…", "Пробую подключиться к стриму…")
+        case .noData: return tr("No data is coming in", "Данные не приходят")
+        case .connecting: return tr("Connecting to the stream", "Подключаюсь к стриму")
         case .retry(let attempt, _, _):
-            return attempt == 1 ? tr("The connection was lost.", "Соединение потеряно.") : tr("Couldn’t connect.", "Не удалось подключиться.")
+            return attempt == 1 ? tr("The connection was lost", "Соединение потеряно") : tr("Couldn’t connect", "Не удалось подключиться")
         }
     }
 
     private var detail: String {
         switch model.trouble {
-        case .noData: return tr("If this doesn’t help, the app will reconnect by itself.", "Если не поможет, приложение переподключится само.")
-        case .connecting(let attempt, let total): return tr("Attempt \(attempt) of \(total).", "Попытка \(attempt) из \(total).")
+        case .noData: return tr("If it doesn’t come back, the app reconnects by itself", "Если не поможет, приложение переподключится само")
+        case .connecting(let attempt, let total): return tr("Attempt \(attempt) of \(total)", "Попытка \(attempt) из \(total)")
         case .retry(let attempt, let total, _):
-            return tr("Next try in \(model.secondsLeft) s. Attempt \(attempt) of \(total).",
-                      "Повтор через \(model.secondsLeft) с. Попытка \(attempt) из \(total).")
+            return tr("Attempt \(attempt) of \(total) in \(model.secondsLeft) s", "Попытка \(attempt) из \(total) через \(model.secondsLeft) с")
         }
     }
 }
@@ -98,8 +118,8 @@ final class TroubleWindowController: NSWindowController, NSWindowDelegate {
     let model: TroubleModel
     var onClosed: (() -> Void)?
 
-    init(title: String) {
-        model = TroubleModel(title: title)
+    init(caption: Caption) {
+        model = TroubleModel(caption: caption)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 220),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = appName

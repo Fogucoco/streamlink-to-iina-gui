@@ -40,6 +40,8 @@ final class QualityTests: XCTestCase {
 
     func testTwoNamesOfOneQuality() {
         XCTAssertEqual(Qualities.preselected(from: Qualities.sorted(["1080p60", "160p30"]), last: "160p", otherwise: .best)?.name, "160p30")
+        XCTAssertEqual(["1080p60", "720p30", "480p", "audio_only", "720p60_hevc"].map { Quality($0).parts.name }, ["1080p", "720p", "480p", "audio_only", "720p60_hevc"])
+        XCTAssertEqual(["1080p60", "720p30", "480p", "audio_only"].map { Quality($0).parts.fps }, ["60 fps", nil, nil, nil])
         XCTAssertTrue(Quality("160p").isSame(as: Quality("160p30")))
         XCTAssertTrue(Quality("160p30").isSame(as: Quality("160p")))
         XCTAssertFalse(Quality("720p").isSame(as: Quality("720p60")))

@@ -31,6 +31,12 @@ public struct Quality: Equatable, Hashable, Comparable {
     /// Sites write "160p" or "160p30" for the same quality. People see the short name.
     public var shortName: String { name.replacing(/^(\d+p)30$/) { String($0.1) } }
 
+    /// "720p" and "60 fps" for "720p60". 30 is usual, so it is left out.
+    public var parts: (name: String, fps: String?) {
+        guard name.wholeMatch(of: /\d+p\d*/) != nil else { return (name, nil) }
+        return ("\(height)p", fps == 30 ? nil : "\(fps) fps")
+    }
+
     /// The other way to write the same quality.
     var twin: String? {
         if let match = name.wholeMatch(of: /(\d+p)30/) { return String(match.1) }

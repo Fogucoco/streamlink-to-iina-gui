@@ -34,6 +34,28 @@ final class FavoritesModel: ObservableObject {
     func contains(_ channel: Channel) -> Bool { favorites.contains(channel) }
     func favorite(_ channel: Channel) -> Favorite? { favorites.all.first { $0.channel == channel } }
 
+    // MARK: Captions
+
+    /// What is known about channels that are not favorites.
+    private var others: [Channel: ChannelInfo] = [:]
+
+    func remember(_ info: ChannelInfo) { others[info.channel] = info }
+
+    func caption(_ link: StreamLink, title: String) -> Caption {
+        guard let channel = link.channel else { return Caption(name: title) }
+        let favorite = favorite(channel), info = infos[channel] ?? others[channel]
+        var caption = Caption(name: favorite?.name ?? info?.name ?? channel.name, channel: channel,
+                              avatar: favorite?.avatar ?? info?.avatar)
+        if case .live(let live) = info?.status { caption.detail = live.title }
+        return caption
+    }
+
+    /// Asks the site about a channel that is being opened, unless its picture and title are known. Nothing depends on the answer.
+    func learn(_ channel: Channel) async {
+        if case .live = (infos[channel] ?? others[channel])?.status { return }
+        if let info = await checker.check([channel])[channel], info.status != .unknown { remember(info) }
+    }
+
     // MARK: Changes
 
     func add(_ added: [ChannelInfo]) {

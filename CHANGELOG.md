@@ -7,6 +7,7 @@ Notable changes of every version. The list of a version is also what the app sho
 - Favorite Twitch and Kick channels with their live status, viewers, game and stream time. Live channels come first, then those you start most often
 - Streams can start at once in a default quality, without loading the list of qualities first
 - Open a stream or add a favorite by the name of the channel
+- A new look: the steps of a start, lost connections, questions and errors
 - The app asks before it installs an update
 - Settings: default quality up to 4K, what to do if a stream doesn't have it, the chat plugin recommendation, updates, and a reset
 - Missing programs are shown at launch, with the command to install them

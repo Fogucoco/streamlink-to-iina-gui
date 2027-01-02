@@ -2,20 +2,22 @@ import AppKit
 import StreamCore
 import SwiftUI
 
-/// Waits for a stream that has gone offline and tells when it is back.
+/// Says that a stream is over, waits for it if the user wants, and tells when it is back.
 @MainActor
 final class WaitModel: ObservableObject {
     enum Phase: Equatable {
+        /// Nothing is asked yet: the stream is over, and the user decides.
+        case ended(Failure)
         case checking
         case paused(WaitPlan.Outcome)
         case gaveUp
         case broken(Failure)
     }
 
-    @Published private(set) var phase = Phase.checking
+    @Published private(set) var phase: Phase
     @Published private(set) var secondsLeft = 0
     @Published private(set) var canTryNow = false
-    let title: String
+    let caption: Caption
     var onBack: (() -> Void)?
 
     private let link: StreamLink
@@ -24,11 +26,14 @@ final class WaitModel: ObservableObject {
     private var timer: Timer?
     private var attempt = 0
 
-    init(link: StreamLink, title: String) {
+    init(link: StreamLink, caption: Caption, failure: Failure) {
         self.link = link
-        self.title = title
+        self.caption = caption
+        phase = .ended(failure)
     }
 
+    /// How much of the time is over, from 0 to 1.
+    var progress: Double { 1 - plan.end.timeIntervalSinceNow / WaitPlan.limit }
     var endTime: String { plan.end.formatted(date: .omitted, time: .shortened) }
 
     func start() {
@@ -113,72 +118,61 @@ struct WaitView: View {
     let close: () -> Void
 
     var body: some View {
-        ProgressCard(title: model.title, isBusy: isWaiting, status: status, detail: detail) {
-            if isWaiting {
-                TryNowButton(isEnabled: model.canTryNow, action: model.tryNow)
-            } else if model.phase == .gaveUp {
-                Button(tr("Wait Again", "Ждать ещё"), action: model.start)
+        WindowBody {
+            CaptionView(caption: model.caption)
+            Card {
+                StepRow(state: state, text: status, detail: detail)
+                if isWaiting { CardBar(parts: [model.progress]) }
             }
-            Spacer()
-            Button(isWaiting ? tr("Stop Waiting", "Не ждать") : tr("Close", "Закрыть"), action: close)
-                .keyboardShortcut(.cancelAction)
+            HStack {
+                if isWaiting { TryNowButton(isEnabled: model.canTryNow, action: model.tryNow) }
+                Spacer()
+                Button(isWaiting ? tr("Stop Waiting", "Не ждать") : tr("Close", "Закрыть"), action: close)
+                    .keyboardShortcut(.cancelAction)
+                switch model.phase {
+                case .ended: Button(tr("Wait for the Stream", "Подождать стрим"), action: model.start).keyboardShortcut(.defaultAction)
+                case .gaveUp: Button(tr("Wait Again", "Ждать ещё"), action: model.start).keyboardShortcut(.defaultAction)
+                default: EmptyView()
+                }
+            }
         }
     }
 
     private var isWaiting: Bool {
         switch model.phase {
         case .checking, .paused: return true
-        case .gaveUp, .broken: return false
+        case .ended, .gaveUp, .broken: return false
+        }
+    }
+
+    private var state: StepRow.State {
+        switch model.phase {
+        case .checking, .paused(.offline): return .busy
+        case .ended(.streamEnded), .gaveUp: return .over
+        case .paused, .ended, .broken: return .warning
         }
     }
 
     private var status: String {
         switch model.phase {
-        case .checking: return tr("Checking whether the stream is back…", "Проверяю, вернулся ли стрим…")
-        case .paused(.offline): return tr("The channel is still offline.", "Канал пока не в эфире.")
-        case .paused(.connectionFailed): return tr("Couldn’t connect to the site.", "Не удалось подключиться к сайту.")
-        case .paused(.rateLimited): return tr("The site asks for fewer requests. Taking a longer pause.",
-                                              "Сайт просит не спешить с запросами. Делаю паузу подольше.")
-        case .gaveUp: return tr("The stream did not come back.", "Стрим так и не вернулся.")
-        case .broken(let failure): return failure.title
+        case .ended(let failure), .broken(let failure): return failure.title
+        case .checking: return tr("Checking whether the stream is back", "Проверяю, вернулся ли стрим")
+        case .paused(.offline): return tr("Waiting for the stream", "Жду стрим")
+        case .paused(.connectionFailed): return tr("Couldn’t connect to the site", "Не удалось подключиться к сайту")
+        case .paused(.rateLimited): return tr("The site asks for fewer requests", "Сайт просит не спешить с запросами")
+        case .gaveUp: return tr("The stream didn’t come back", "Стрим так и не вернулся")
         }
     }
 
     private var detail: String {
         switch model.phase {
-        case .checking: return tr("Waiting until \(model.endTime).", "Жду до \(model.endTime).")
-        case .paused: return tr("Next try in \(model.secondsLeft) s. Waiting until \(model.endTime).",
-                                "Повтор через \(model.secondsLeft) с. Жду до \(model.endTime).")
-        case .gaveUp: return tr("You can wait for another 15 minutes.", "Можно подождать ещё 15 минут.")
+        case .ended(.streamEnded): return tr("If it was a technical problem, it may come back", "Если у стримера сбой, стрим может вернуться")
+        case .ended: return tr("All attempts to reconnect failed", "Все попытки переподключиться не удались")
+        case .checking: return tr("Waiting until \(model.endTime)", "Жду до \(model.endTime)")
+        case .paused: return tr("Next check in \(model.secondsLeft) s, until \(model.endTime)", "Проверю через \(model.secondsLeft) с, жду до \(model.endTime)")
+        case .gaveUp: return tr("You can wait for another 15 minutes", "Можно подождать ещё 15 минут")
         case .broken(let failure): return failure.message
         }
-    }
-}
-
-/// The look shared by the windows that wait for a stream.
-struct ProgressCard<Buttons: View>: View {
-    let title: String
-    let isBusy: Bool
-    let status: String
-    let detail: String
-    @ViewBuilder let buttons: Buttons
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Text(title).font(.headline).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            VStack(spacing: 10) {
-                if isBusy { ProgressView() }
-                Text(status)
-                Text(detail).foregroundStyle(.secondary).monospacedDigit()
-            }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 110)
-            HStack { buttons }
-        }
-        .padding(20)
-        .frame(width: 400)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -200,8 +194,8 @@ final class WaitWindowController: NSWindowController, NSWindowDelegate {
     /// Called once, when the window closes for any reason.
     var onClosed: (() -> Void)?
 
-    init(link: StreamLink, title: String) {
-        model = WaitModel(link: link, title: title)
+    init(link: StreamLink, caption: Caption, failure: Failure) {
+        model = WaitModel(link: link, caption: caption, failure: failure)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 220),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = appName
@@ -222,7 +216,6 @@ final class WaitWindowController: NSWindowController, NSWindowDelegate {
         window?.center()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-        model.start()
     }
 
     func windowWillClose(_ notification: Notification) {

@@ -25,7 +25,7 @@ These help without a real stream:
 - Logic without UI belongs in `Sources/StreamCore` and has tests.
 - The app runs on macOS 13 and later. Anything newer needs a fallback.
 - All texts are in English and Russian: `tr("English", "Русский")`.
-- Errors are dialogs that don't block other windows.
+- Windows are made of the parts in `Cards.swift`. Errors are dialogs that don't block other windows.
 
 Code written with AI is fine, as most of this project is. Please read and test it before you send it.
 
