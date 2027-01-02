@@ -112,23 +112,21 @@ private struct FooterLink<Label: View>: View {
     @State private var isHovered = false
 
     var body: some View {
-        Link(destination: url) { HStack(spacing: 5) { label }.contentShape(Rectangle()) }
+        Link(destination: url) { HStack(spacing: 5) { label }.padding(.vertical, 4).contentShape(Rectangle()) }
             .buttonStyle(.plain)
+            .padding(.vertical, -4)     // easier to hit, without taking more room
             .foregroundStyle(isHovered ? .primary : .secondary)
-            .linkPointer()
-            .onHover { isHovered = $0 }
+            // On every move: set only once at the edge, the pointing hand got lost when the pointer came in slowly.
+            .onContinuousHover { phase in
+                if case .active = phase {
+                    if !isHovered { isHovered = true }
+                    NSCursor.pointingHand.set()
+                } else {
+                    isHovered = false
+                    NSCursor.arrow.set()
+                }
+            }
             .help(url.absoluteString)
-    }
-}
-
-private extension View {
-    /// The pointing hand, which plain links don't have.
-    @ViewBuilder func linkPointer() -> some View {
-        if #available(macOS 15, *) {
-            pointerStyle(.link)
-        } else {
-            onHover { $0 ? NSCursor.pointingHand.set() : NSCursor.arrow.set() }
-        }
     }
 }
 
