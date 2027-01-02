@@ -142,8 +142,7 @@ final class Dialog: NSObject, NSWindowDelegate {
     init(_ failure: Failure, context: String?, offersWaiting: Bool, onClosed: @escaping (Dialog, Bool) -> Void) {
         self.failure = failure
         self.onClosed = onClosed
-        alert = Self.makeAlert(failure, context: context)
-        if offersWaiting { alert.addButton(withTitle: tr("Wait for the Stream", "Подождать стрим")) }
+        alert = Self.makeAlert(failure, context: context, offersWaiting: offersWaiting)
         super.init()
     }
 
@@ -171,7 +170,7 @@ final class Dialog: NSObject, NSWindowDelegate {
 
     func dismiss() { alert.window.orderOut(nil) }
 
-    static func makeAlert(_ failure: Failure, context: String? = nil) -> NSAlert {
+    static func makeAlert(_ failure: Failure, context: String? = nil, offersWaiting: Bool = false) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = failure.title
         alert.informativeText = [context, failure.message].compactMap { $0 }.joined(separator: "\n\n")
@@ -179,6 +178,7 @@ final class Dialog: NSObject, NSWindowDelegate {
         if case .browserAccessDenied = failure {
             alert.addButton(withTitle: tr("Open Settings", "Открыть настройки"))
         }
+        if offersWaiting { alert.addButton(withTitle: tr("Wait for the Stream", "Подождать стрим")) }
         return alert
     }
 

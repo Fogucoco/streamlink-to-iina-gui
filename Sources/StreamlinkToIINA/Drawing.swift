@@ -52,8 +52,10 @@ enum Drawing {
         // Its own storage, so that the user's settings stay as they are.
         let suite = "app.streamlink-to-iina.pictures"
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        for language in [Language.en, .ru] {
+        for (language, isDark) in [(Language.en, false), (.ru, false), (.en, true)] {
             Language.current = language
+            NSApp.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+            let suffix = "\(language)" + (isDark ? "-dark" : "")
             UserDefaults.standard.removePersistentDomain(forName: suite)
             let empty = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!), launches: Launches(UserDefaults(suiteName: suite)!))
             let favorites = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!), launches: Launches(UserDefaults(suiteName: suite)!))
@@ -65,7 +67,7 @@ enum Drawing {
             ] as [(String, FavoritesModel, String?, Bool, Bool)] {
                 let stream = StreamModel(typed: true, favorites: model)
                 stream.preview(.input, tip: tip, leaving: leaving, field: field)
-                try save(StreamView(model: stream, close: {}), to: "\(folder)/\(name)-\(language).png")
+                try save(StreamView(model: stream, close: {}), to: "\(folder)/\(name)-\(suffix).png")
             }
             for (name, setUp) in [
                 ("loading", { $0.preview(.lookingUp, title: "some_channel", tip: true) }),
@@ -84,16 +86,16 @@ enum Drawing {
             ] as [(String, (StreamModel) -> Void)] {
                 let model = StreamModel(typed: false, favorites: favorites)     // as from the Services menu
                 setUp(model)
-                try save(StreamView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
+                try save(StreamView(model: model, close: {}), to: "\(folder)/\(name)-\(suffix).png")
             }
             for (name, quality) in [("settings", nil), ("settings-fixed", "720p")] as [(String, String?)] {
                 let settings = Preferences(UserDefaults(suiteName: suite)!)
                 settings.fixedQuality = quality
                 try save(SettingsView(model: SettingsModel(settings: settings, offersUpdates: true, setUpdates: { _ in }), version: "1.2.3"),
-                         to: "\(folder)/\(name)-\(language).png")
+                         to: "\(folder)/\(name)-\(suffix).png")
             }
             for (name, showsSteps) in [("plugin", false), ("plugin-steps", true)] {
-                try save(PluginCard(showsSteps: showsSteps), to: "\(folder)/\(name)-\(language).png")
+                try save(PluginCard(showsSteps: showsSteps), to: "\(folder)/\(name)-\(suffix).png")
             }
             for (name, channel, isReady, progress) in [
                 ("update", nil, false, nil), ("update-loading", "north_fox", false, nil), ("update-ready", "north_fox", true, nil),
@@ -104,21 +106,36 @@ enum Drawing {
                                         canUpdateNow: true)
                 model.stream = channel.map { ($0, isReady) }
                 model.progress = progress
-                try save(UpdateView(model: model), to: "\(folder)/\(name)-\(language).png")
+                try save(UpdateView(model: model), to: "\(folder)/\(name)-\(suffix).png")
             }
             for (name, missing) in [("missing", [.iina, .ffmpeg]), ("missing-all", [.iina, .streamlink, .ffmpeg]),
                                     ("missing-python", [.python]), ("missing-none", [])] as [(String, Set<Dependency>)] {
                 let model = DependencyModel(missing: missing, hasHomebrew: name != "missing-all")
-                try save(DependencyView(model: model, proceed: {}), to: "\(folder)/\(name)-\(language).png")
+                try save(DependencyView(model: model, proceed: {}), to: "\(folder)/\(name)-\(suffix).png")
             }
-            try save(SettingsWindowController.makeResetAlert(), to: "\(folder)/reset-\(language).png")
+            for (name, failure) in sampleFailures {
+                try save(Dialog.makeAlert(failure), to: "\(folder)/error-\(name)-\(suffix).png")
+            }
+            for (name, failure) in [("ended", .streamEnded), ("lost", .connectionLost)] as [(String, Failure)] {
+                try save(Dialog.makeAlert(failure, context: "some_channel", offersWaiting: true), to: "\(folder)/\(name)-\(suffix).png")
+            }
+            let twitch = sampleChannels[0], kick = ChannelInfo(channel: sampleChannels[3].channel, name: "north_fox", status: sampleChannels[1].status)
+            let silent = ChannelInfo(channel: kick.channel, status: .unknown)
+            for (name, choice) in [
+                ("favorite", .favorite("north_fox", [twitch, kick])), ("open", .open("north_fox", [twitch, kick])),
+                ("favorite-silent", .favoriteBlindly("north_fox", [twitch, silent], silent: [silent])),
+                ("open-silent", .openBlindly("north_fox", [twitch, silent], silent: [silent])),
+            ] as [(String, ChannelChoice)] {
+                try save(choice.makeAlert(), to: "\(folder)/choice-\(name)-\(suffix).png")
+            }
+            try save(SettingsWindowController.makeResetAlert(), to: "\(folder)/reset-\(suffix).png")
             for (name, trouble) in [
                 ("trouble-nodata", .noData), ("trouble-connecting", .connecting(attempt: 3, total: 8)),
                 ("trouble-retry", .retry(attempt: 4, total: 8, seconds: 10)),
             ] as [(String, PlayerSession.Trouble)] {
                 let model = TroubleModel(title: "some_channel")
                 model.update(trouble)
-                try save(TroubleView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
+                try save(TroubleView(model: model, close: {}), to: "\(folder)/\(name)-\(suffix).png")
                 model.stop()
             }
             for (name, phase, seconds, canTry) in [
@@ -127,10 +144,20 @@ enum Drawing {
             ] as [(String, WaitModel.Phase, Int, Bool)] {
                 let model = WaitModel(link: StreamLink("https://www.twitch.tv/some_channel")!, title: "some_channel")
                 model.preview(phase, secondsLeft: seconds, canTryNow: canTry)
-                try save(WaitView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
+                try save(WaitView(model: model, close: {}), to: "\(folder)/\(name)-\(suffix).png")
             }
         }
     }
+
+    private static let sampleFailures: [(String, Failure)] = [
+        ("offline", .offline), ("protected", .protectedVideo), ("site", .unsupportedSite), ("quality", .qualityGone),
+        ("streamlink", .streamlink("Unable to open URL: https://example.com (Read timed out)")), ("iina", .iinaDidNotStart),
+        ("access", .browserAccessDenied(browser: "Safari")), ("browser", .unsupportedBrowser("Firefox")), ("no-link", .noLink(browser: "Safari")),
+        ("not-link", .notWebLink), ("not-channel", .notChannel), ("not-found", .channelNotFound("north_fox")),
+        ("not-live", .channelNotLive(NameSearch(name: "north_fox", twitch: ChannelInfo(channel: Channel(.twitch, "north_fox")!, status: .offline),
+                                                kick: ChannelInfo(channel: Channel(.kick, "north_fox")!, status: .missing)))),
+        ("unexpected", .unexpected("The player script stopped (code 1).")),
+    ]
 
     private static let sampleTime = Date(timeIntervalSince1970: 1_800_000_000)
     private static var sampleChannels: [ChannelInfo] {
@@ -162,6 +189,7 @@ enum Drawing {
 
     private static func save(_ alert: NSAlert, to path: String) throws {
         alert.layout()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         guard let view = alert.window.contentView else { return }
         try write(view, to: path)
     }
