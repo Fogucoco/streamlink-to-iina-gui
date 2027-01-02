@@ -181,6 +181,9 @@ final class StreamModel: ObservableObject {
         }
     }
 
+    /// Starts a stream again after an update.
+    func open(_ link: StreamLink, title: String) { begin(link, title: title) }
+
     private func open(_ info: ChannelInfo) {
         guard let link = StreamLink(info.channel.url) else { return }
         begin(link, title: Self.title(info.name ?? info.channel.name, info.status))
@@ -289,7 +292,7 @@ final class StreamModel: ObservableObject {
                     self.lookUp()
                 case .failed(let failure):
                     self.fail(failure)
-                case .trouble, .moving, .ended, .finished:
+                case .ready, .trouble, .moving, .ended, .finished:
                     return false
                 }
                 return true

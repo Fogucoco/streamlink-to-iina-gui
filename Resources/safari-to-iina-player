@@ -9,7 +9,7 @@ exit 1
 '''
 """Play a stream in IINA through streamlink and keep it alive. Started by the app.
 
-Usage: safari-to-iina-player [--live] --streamlink PATH --ffmpeg PATH --iina-cli PATH --title TITLE
+Usage: safari-to-iina-player [--live] [--hold] --streamlink PATH --ffmpeg PATH --iina-cli PATH --title TITLE
                              --mpv-log PATH --chat-url URL URL QUALITY [-- STREAMLINK_OPTION...]
 
 - streamlink's output goes through ffmpeg, which repacks it into MPEG-TS without re-encoding.
@@ -26,6 +26,9 @@ Usage: safari-to-iina-player [--live] --streamlink PATH --ffmpeg PATH --iina-cli
   mpv's own log goes to --mpv-log.
 - IINA opens when the first data arrives, so a stream that can't start leaves no empty window.
 - The app reads events from stdout, one JSON object per line:
+    ready    only with --hold: the first data is here. The script waits for a line on stdin: "open" goes
+             on, "stop" or the end of stdin ends it. After a long wait the stream is loaded anew, so that
+             it doesn't start in the past
     started  data arrives, IINA is opening
     opened   IINA is running; "pid" is its process id
     failed   nothing was played; "source" is "stream" or "iina", "error" is streamlink's message
@@ -57,6 +60,7 @@ import tempfile
 import threading
 import time
 
+HOLD_FRESH = 8          # seconds that the first data may wait for "open"
 POLL = 2                # seconds between player checks
 FAST_POLL = 0.2         # the same while the app waits for news
 STALL_LOG = 10          # log a stall after this many seconds without progress
@@ -231,6 +235,32 @@ class Player:
                 self.join_logs()
                 return False
 
+    def wait_for_open(self):
+        """Hold the stream until the app says "open". Return False if it doesn't want it any more."""
+        emit("ready")
+        begin = time.monotonic()
+        command = None
+        while command not in ("open", "stop"):
+            select.select([0], [], [], 1)
+            command = self.read_command()
+        if command == "stop":
+            return False
+        held = time.monotonic() - begin
+        if held > HOLD_FRESH:
+            log(f"held for {held:.0f}s, loading the stream anew")
+            self.stop_streamlink()
+            self.empty_pipe()
+            self.start_streamlink()
+            if not self.wait_for_data():
+                emit("failed", source="stream", error=self.last_error)
+                return False
+        return True
+
+    def empty_pipe(self):
+        """Leftovers from the middle of a fragment would break the next stream."""
+        while select.select([self.pipe_r], [], [], 0)[0]:
+            os.read(self.pipe_r, 65536)
+
     def join_logs(self):
         for thread in self.log_threads:
             thread.join(2)
@@ -336,9 +366,7 @@ class Player:
         self.log_mpv_tail()
         ran = now - self.started
         self.stop_streamlink()
-        # Leftovers from the middle of a fragment would break the new stream.
-        while select.select([self.pipe_r], [], [], 0)[0]:
-            os.read(self.pipe_r, 65536)
+        self.empty_pipe()
         if self.schedule_retry(ran, now):
             self.reload_pending = True
 
@@ -494,11 +522,13 @@ class Player:
         return True
 
     def run(self):
-        # The read end stays open here too, so that check_eof() can empty the pipe.
+        # The read end stays open here too, for empty_pipe().
         self.pipe_r, self.pipe_w = os.pipe()
         self.start_streamlink()
         if not self.wait_for_data():
             emit("failed", source="stream", error=self.last_error)
+            return
+        if self.args.hold and not self.wait_for_open():
             return
         self.start_iina()
         emit("started")
@@ -555,6 +585,7 @@ def main():
         argv, options = argv[:i], argv[i + 1:]
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--hold", action="store_true")
     parser.add_argument("--streamlink", required=True)
     parser.add_argument("--iina-cli", required=True)
     parser.add_argument("--title", required=True)

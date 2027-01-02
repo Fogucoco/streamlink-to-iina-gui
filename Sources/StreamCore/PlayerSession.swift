@@ -3,6 +3,8 @@ import Foundation
 /// One stream in one IINA window, run by the bundled Python script. Lives on the main queue.
 public final class PlayerSession {
     public enum Event: Equatable {
+        /// The stream is there and waits for `open`.
+        case ready
         /// Data arrives and IINA is opening.
         case started
         /// IINA is running.
@@ -35,7 +37,7 @@ public final class PlayerSession {
                 files: LogStore.SessionFiles, onEvent: @escaping (Event) -> Void) throws {
         self.files = files
         self.onEvent = onEvent
-        var arguments = ["-I", script,
+        var arguments = ["-I", script, "--hold",
                          "--streamlink=\(tools.streamlink)", "--ffmpeg=\(tools.ffmpeg)", "--iina-cli=\(tools.iinaCLI)",
                          "--mpv-log=\(files.mpv)", "--chat-url=\(link.chatURL)", "--title=\(title)"]
         if let geometry = IINASettings.windowGeometry() { arguments.append("--geometry=\(geometry)") }
@@ -53,6 +55,9 @@ public final class PlayerSession {
         process?.terminate()
     }
 
+    /// Opens IINA. Only after `.ready`.
+    public func open() { process?.send("open") }
+
     /// Starts the stream again in the same IINA window. Only after `.ended`.
     public func resume() { process?.send("resume") }
 
@@ -68,6 +73,8 @@ public final class PlayerSession {
               let event = message["event"] as? String else { return }
         let error = message["error"] as? String ?? ""
         switch event {
+        case "ready":
+            onEvent(.ready)
         case "started":
             reported = true
             onEvent(.started)
