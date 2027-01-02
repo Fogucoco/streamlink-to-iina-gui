@@ -86,11 +86,22 @@ enum Drawing {
             for (name, quality) in [("settings", nil), ("settings-fixed", "720p60")] as [(String, String?)] {
                 let settings = Preferences(UserDefaults(suiteName: suite)!)
                 settings.fixedQuality = quality
-                try save(SettingsView(model: SettingsModel(settings: settings, updatesAutomatically: true, setUpdates: { _ in }), version: "1.2.3"),
+                try save(SettingsView(model: SettingsModel(settings: settings, offersUpdates: true, setUpdates: { _ in }), version: "1.2.3"),
                          to: "\(folder)/\(name)-\(language).png")
             }
             for (name, showsSteps) in [("plugin", false), ("plugin-steps", true)] {
                 try save(PluginCard(showsSteps: showsSteps), to: "\(folder)/\(name)-\(language).png")
+            }
+            for (name, channel, isReady, progress) in [
+                ("update", nil, false, nil), ("update-loading", "north_fox", false, nil), ("update-ready", "north_fox", true, nil),
+                ("update-progress", "north_fox", true, 0.4),
+            ] as [(String, String?, Bool, Double?)] {
+                let model = UpdateModel(version: "1.2.0", current: "1.1.0",
+                                        points: ["Favorite channels with their status", "Open a stream by the channel's name"],
+                                        canUpdateNow: true)
+                model.stream = channel.map { ($0, isReady) }
+                model.progress = progress
+                try save(UpdateView(model: model), to: "\(folder)/\(name)-\(language).png")
             }
             for (name, missing) in [("missing", [.iina, .ffmpeg]), ("missing-all", [.iina, .streamlink, .ffmpeg]),
                                     ("missing-python", [.python]), ("missing-none", [])] as [(String, Set<Dependency>)] {

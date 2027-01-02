@@ -15,7 +15,7 @@ Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any oth
 - Reconnects live Twitch and Kick channels after a dropped connection, in the same window.
 - Says when a live stream has ended, and can wait for it to come back.
 - Plays several streams at once, each in its own window.
-- Updates itself.
+- Offers updates, and installs them when you say so.
 - English and Russian, following the system language.
 
 ## Quick start
@@ -90,7 +90,7 @@ Choose **Streamlink to IINA > Settings…** (⌘,) while a window of the app is 
 - **Default quality:** **Automatic** is the quality you picked last, or the best one if you haven't picked any. With a fixed quality, picking another one counts for that stream only.
 - **If not available:** what to do if a stream doesn't have that quality: play the next lower, the next higher or the best one, or show the list.
 - **Recommend the IINA Stream Chat plugin:** the "Chat beside the video" line. It is never shown while the plugin is installed.
-- **Update automatically:** see [Updates](#updates).
+- **Offer updates:** see [Updates](#updates).
 - **Reset Settings…** sets the quality and the recommendation back, and the order of the favorites if you want. Your favorite channels stay.
 
 ## When a stream drops or ends
@@ -105,7 +105,18 @@ Twitch and Kick chat in IINA's sidebar comes from a separate plugin, [IINA Strea
 
 ## Updates
 
-The app looks for a new version once a day, downloads it in the background and installs it when it quits, so a stream is never interrupted. To stop this, turn off **Update automatically** in the settings. To check at once, choose **Streamlink to IINA > Check for Updates…** while its window is open. Updates come from this repository's releases, through [Sparkle](https://sparkle-project.org), and are installed only if their signature is right.
+The app looks for a new version once a day and asks what to do:
+
+- **On Quit** loads the update in the background and installs it when the app quits.
+- **Update Now** installs it at once. The app opens again and starts the same stream.
+- **Skip Version** doesn't offer this version again. Use it if you go back to an older version.
+- Closing the window puts the question off for a day.
+
+If you are opening a stream, it loads behind the window and starts after you choose. While a stream is playing, the app doesn't ask.
+
+To stop this, turn off **Offer updates** in the settings. To check at once, choose **Streamlink to IINA > Check for Updates…** while a window of the app is open. Updates come from this repository's releases, through [Sparkle](https://sparkle-project.org), and are installed only if their signature is right.
+
+Version 1.0.0 doesn't ask: it updates by itself when it quits.
 
 After an update, macOS may ask for access to the browser again. The app has no permanent signature, so macOS takes every version for a new app.
 
@@ -121,7 +132,7 @@ You need Xcode.
 ./build.sh              # build/Streamlink to IINA.app
 ./build.sh --install    # also copy it to ~/Applications
 ./scripts/test.sh       # all tests
-./scripts/test-update.sh  # updates a test copy of the built app (needs the update key)
+./scripts/test-update.sh  # updates test copies of the built app
 ./scripts/package.sh    # zip and update feed for a release, in dist/ (needs the update key)
 ```
 

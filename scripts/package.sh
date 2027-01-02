@@ -16,9 +16,13 @@ if [[ "$("$tools/generate_keys" -p)" != "$(plutil -extract SUPublicEDKey raw "$a
 fi
 mkdir -p "$out"
 zip="$out/Streamlink-to-IINA-$version.zip"
-rm -f "$zip" "$out/appcast.xml"
+notes="${zip:r}.md"
+rm -f "$zip" "$notes" "$out/appcast.xml"
+# What is new, for the app's update window.
+awk -v title="## [$version]" 'index($0, "## ") == 1 { on = index($0, title) == 1; next } on && !/^\[.*\]: /' CHANGELOG.md > "$notes"
+if ! grep -q '^- ' "$notes"; then echo "CHANGELOG.md has no list of changes for $version." >&2; exit 1; fi
 ditto -c -k --keepParent "$app" "$zip"
-"$tools/generate_appcast" --maximum-deltas 0 \
+"$tools/generate_appcast" --maximum-deltas 0 --embed-release-notes \
   --download-url-prefix "https://github.com/Fogucoco/streamlink-to-iina-gui/releases/download/v$version/" "$out"
 grep -q "sparkle:edSignature" "$out/appcast.xml"
 shasum -a 256 "$zip"

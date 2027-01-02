@@ -139,6 +139,16 @@ final class SettingsTests: XCTestCase {
     }
 }
 
+final class ReleaseNotesTests: XCTestCase {
+    func testPoints() {
+        let notes = "### Added\n\n- **Favorites** with [links](https://a.b)\n- Two\n  lines\n* `Three`\n\nText\n- Four\n- Five\n"
+        XCTAssertEqual(ReleaseNotes.points(notes), ["Favorites with links", "Two lines", "Three", "Four"])
+        XCTAssertEqual(ReleaseNotes.points("<ul><li>One &amp; <b>two</b></li>\n<li>Three</li></ul>"), ["One & two", "Three"])
+        XCTAssertEqual(ReleaseNotes.points("No list"), [])
+        XCTAssertEqual(ReleaseNotes.points(nil), [])
+    }
+}
+
 final class LinkTests: XCTestCase {
     func testChannels() {
         let clean = [
@@ -528,8 +538,8 @@ final class ProcessTests: FolderTestCase {
         // /bin/sh -I is ignoreeof, so a shell script can stand in for the Python one.
         XCTAssertEqual(try run(#"echo '{"event":"failed","source":"stream","error":"error: No playable streams found on x"}'"#),
                        [.failed(.offline), .finished])
-        XCTAssertEqual(try run(#"echo '{"event":"started"}'; echo '{"event":"ended","error":""}'; echo '{"event":"closed"}'"#),
-                       [.started, .ended(.connectionLost), .finished])
+        XCTAssertEqual(try run(#"echo '{"event":"ready"}'; echo '{"event":"started"}'; echo '{"event":"ended","error":""}'; echo '{"event":"closed"}'"#),
+                       [.ready, .started, .ended(.connectionLost), .finished])
         XCTAssertEqual(try run(#"echo '{"event":"started"}'; echo '{"event":"opened","pid":42}'"#),
                        [.started, .opened(pid: 42), .finished])
         XCTAssertEqual(try run(#"echo '{"event":"started"}'; echo '{"event":"trouble","phase":"no_data"}'; "#

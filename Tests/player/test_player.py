@@ -24,6 +24,7 @@ loader.exec_module(module)
 module.POLL = 0.1
 module.RETRY_DELAYS = json.loads(os.environ.get("TEST_DELAYS", "[0.1, 0.1, 0.1]"))
 module.TROUBLE_AFTER = float(os.environ.get("TEST_TROUBLE", 10))
+module.HOLD_FRESH = float(os.environ.get("TEST_FRESH", 8))
 module.MANUAL_PAUSE = float(os.environ.get("TEST_PAUSE", 0.3))
 sys.argv = sys.argv[1:]
 module.main()
@@ -98,7 +99,7 @@ os._exit(0)
 
 
 class Session:
-    def __init__(self, plan, live=False, chat_url="https://www.twitch.tv/a", files=(), env=None):
+    def __init__(self, plan, live=False, hold=False, chat_url="https://www.twitch.tv/a", files=(), env=None):
         self.temp = tempfile.TemporaryDirectory(prefix="t", dir=os.environ.get("TMPDIR"))
         self.dir = self.temp.name
         self.write("plan", plan)
@@ -110,6 +111,7 @@ class Session:
         self.log = open(self.path("log"), "w")
         self.process = subprocess.Popen(
             [sys.executable, "-I", "-c", WRAPPER, SCRIPT, *(["--live"] if live else []),
+             *(["--hold"] if hold else []),
              f"--streamlink={self.path('streamlink')}", f"--ffmpeg={self.path('ffmpeg')}",
              f"--iina-cli={self.path('iina-cli')}", f"--mpv-log={self.path('mpv.log')}",
              f"--chat-url={chat_url}", "--title=-A title", "--geometry=x70%", "https://www.twitch.tv/a?x=1,2", "720p60"],
@@ -189,6 +191,46 @@ class PlayerTests(unittest.TestCase):
         self.assertIn("No playable streams found", events[0]["error"])
         self.assertFalse(s.exists("iina.json"))
         self.assertEqual(len(s.runs("streamlink")), 1)
+
+    def test_hold_waits_for_the_app(self):
+        s = self.session("data 30", hold=True)
+        self.wait_for_event(s, "ready")
+        time.sleep(0.5)
+        self.assertFalse(s.exists("iina.json"))
+        s.send("open")
+        self.wait_for_event(s, "opened")
+        self.assertEqual(len(s.runs("streamlink")), 1)
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish()), ["ready", "started", "opened", "closed"])
+        self.assert_nothing_left(s)
+
+    def test_long_hold_loads_the_stream_anew(self):
+        s = self.session("data 30", hold=True, env={"TEST_FRESH": "0.3"})
+        self.wait_for_event(s, "ready")
+        time.sleep(0.6)
+        s.send("open")
+        self.wait_for_event(s, "opened")
+        self.assertEqual(len(s.runs("streamlink")), 2)
+        s.write("close", "")
+        self.assertEqual(self.names(s.finish()), ["ready", "started", "opened", "closed"])
+        self.assert_nothing_left(s)
+
+    def test_held_stream_that_is_gone_afterwards_fails(self):
+        s = self.session("data 30,offline", hold=True, env={"TEST_FRESH": "0.3"})
+        self.wait_for_event(s, "ready")
+        time.sleep(0.6)
+        s.send("open")
+        self.assertEqual(self.names(s.finish()), ["ready", "failed"])
+        self.assertFalse(s.exists("iina.json"))
+
+    def test_hold_ends_without_the_app(self):
+        s = self.session("data 30", hold=True)
+        self.wait_for_event(s, "ready")
+        s.process.stdin.close()
+        s.process.stdin = None
+        self.assertEqual(self.names(s.finish()), ["ready"])
+        self.assertFalse(s.exists("iina.json"))
+        self.assert_nothing_left(s)
 
     def test_live_stream_reconnects_in_the_same_window(self):
         s = self.session("data 1,network,data 30", live=True)

@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var windows: [StreamWindowController] = []
     private var dialogs: [Dialog] = []
     private var sessions: [String: PlayerSession] = [:]
+    /// Sessions whose IINA is not open yet, and whether their stream is there.
+    private var waiting: [String: (name: String, isReady: Bool)] = [:]
     /// The question or the waiting window of a session whose stream has ended.
     private var endDialogs: [String: Dialog] = [:]
     private var waitWindows: [String: WaitWindowController] = [:]
@@ -42,7 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         LogStore.shared.write("launched")
-        updates.isPlaying = { [weak self] in self?.sessions.isEmpty == false }
+        updates.isPlaying = { [weak self] in self.map { $0.sessions.count > $0.waiting.count } ?? false }
+        updates.onAnswered = { [weak self] in self?.openWaiting() }
+        updates.beforeRelaunch = { [weak self] in self?.prepareRelaunch($0) }
+        updates.onFailure = { [weak self] in self?.showDialog(.unexpected($0)) }
         favorites.isShown = { [weak self] in self?.windows.contains { $0.model.phase == .input } == true }
         updates.onFinished = { [weak self] in self?.updatePresence() }
         // Not in a simulation (scripts/simulate.sh).
@@ -50,7 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let isDefault = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
         // A launch by the Services menu is followed by the request. If none comes, show the field.
         DispatchQueue.main.asyncAfter(deadline: .now() + (isDefault ? 0.3 : 3)) { [weak self] in
-            guard let self, !self.gotServiceRequest, !self.hasWindow else { return }
+            guard let self, !self.gotServiceRequest, !self.hasWindow, !Updates.isTest else { return }
+            if let stream = InterruptedStream.take() {
+                self.whenReady { self.openWindow(typed: stream.isTyped).model.open(stream.link, title: stream.title) }
+                return
+            }
             let arguments = CommandLine.arguments
             if arguments.count == 3, arguments[1] == "--link" {
                 self.whenReady { self.openWindow(typed: true).model.submit(arguments[2]) }
@@ -124,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func openSettings(_ sender: Any?) {
         if settingsWindow == nil {
-            let model = SettingsModel(updatesAutomatically: updates.isAutomatic) { [weak self] in self?.updates.isAutomatic = $0 }
+            let model = SettingsModel(offersUpdates: updates.isOffering) { [weak self] in self?.updates.isOffering = $0 }
             model.onChatTipChanged = { [weak self] in self?.windows.forEach { $0.model.refreshChatTip() } }
             let controller = SettingsWindowController(model: model)
             controller.onClosed = { [weak self] in
@@ -230,7 +239,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 LogStore.shared.write("session \(files.id): \(event)")
                 let handled = onEvent(event)
                 switch event {
+                case .ready:
+                    self?.waiting[files.id]?.isReady = true
+                    self?.openWaiting()
                 case .started:
+                    self?.waiting[files.id] = nil
                     if let channel = link.channel { self?.favorites.started(channel) }
                 case .opened(let pid):
                     self?.players[files.id] = pid
@@ -246,6 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 case .finished:
                     // The player is closed, so there is nothing to wait for.
                     self?.sessions[files.id] = nil
+                    self?.waiting[files.id] = nil
+                    self?.openWaiting()
                     self?.players[files.id] = nil
                     self?.hideTrouble(files.id)
                     self?.endDialogs.removeValue(forKey: files.id)?.dismiss()
@@ -255,7 +270,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
         sessions[files.id] = session
+        waiting[files.id] = (link.channel?.name ?? title, false)
+        openWaiting()
         return session
+    }
+
+    /// Opens IINA for the streams that are there, unless the user has to answer about an update first.
+    private func openWaiting() {
+        updates.show(waiting.max { $0.key < $1.key }?.value)
+        guard !updates.isAsking else { return }
+        for (id, stream) in waiting where stream.isReady { sessions[id]?.open() }
+    }
+
+    /// Keeps the stream for the new version and stops everything.
+    private func prepareRelaunch(_ completion: @escaping @MainActor () -> Void) {
+        if let model = windows.last(where: { $0.model.phase != .input && $0.model.link != nil })?.model, let link = model.link {
+            InterruptedStream(link: link, title: model.title, isTyped: model.isTyped).save()
+        }
+        windows.forEach { $0.model.cancel() }
+        waitUntilStopped(attempts: 50, completion)
+    }
+
+    private func waitUntilStopped(attempts: Int, _ completion: @escaping @MainActor () -> Void) {
+        if sessions.isEmpty || attempts == 0 { return completion() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.waitUntilStopped(attempts: attempts - 1, completion) }
     }
 
     private func showTrouble(_ trouble: PlayerSession.Trouble, id: String, title: String) {

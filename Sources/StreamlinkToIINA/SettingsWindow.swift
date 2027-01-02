@@ -4,7 +4,7 @@ import SwiftUI
 
 @MainActor
 final class SettingsModel: ObservableObject {
-    @Published var updatesAutomatically: Bool { didSet { setUpdates(updatesAutomatically) } }
+    @Published var offersUpdates: Bool { didSet { setUpdates(offersUpdates) } }
     @Published var fixedQuality: String? { didSet { settings.fixedQuality = fixedQuality } }
     @Published var missingQuality: MissingQuality { didSet { settings.missingQuality = missingQuality } }
     @Published var showsChatTip: Bool {
@@ -18,10 +18,10 @@ final class SettingsModel: ObservableObject {
     private let settings: Preferences
     private let setUpdates: (Bool) -> Void
 
-    init(settings: Preferences = Preferences(), updatesAutomatically: Bool, setUpdates: @escaping (Bool) -> Void) {
+    init(settings: Preferences = Preferences(), offersUpdates: Bool, setUpdates: @escaping (Bool) -> Void) {
         self.settings = settings
         self.setUpdates = setUpdates
-        self.updatesAutomatically = updatesAutomatically
+        self.offersUpdates = offersUpdates
         fixedQuality = settings.fixedQuality
         missingQuality = settings.missingQuality
         showsChatTip = settings.showsChatTip
@@ -83,9 +83,9 @@ struct SettingsView: View {
                     .accessibilityHidden(true)
             }
             .help(tr("“Chat beside the video”, while the plugin is not installed", "«Чат рядом с видео», пока плагин не установлен"))
-            Toggle(tr("Update automatically", "Обновлять автоматически"), isOn: $model.updatesAutomatically)
-                .help(tr("Checks once a day and installs updates when the app quits",
-                         "Проверяет раз в день и устанавливает обновления при выходе из приложения"))
+            Toggle(tr("Offer updates", "Предлагать обновления"), isOn: $model.offersUpdates)
+                .help(tr("Looks for a new version once a day and asks before installing it",
+                         "Раз в день проверяет, есть ли новая версия, и спрашивает, прежде чем установить её"))
             Divider()
             Button(action: askToReset) {
                 Text(tr("Reset Settings…", "Сбросить настройки…")).frame(maxWidth: .infinity)
