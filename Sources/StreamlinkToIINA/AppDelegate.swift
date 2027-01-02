@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Sessions with a stuck picture. nil: the user has hidden the window.
     private var troubleWindows: [String: TroubleWindowController?] = [:]
     private var settingsWindow: SettingsWindowController?
+    private var dependencyWindow: DependencyWindowController?
+    /// What the user wanted to do before the missing programs got in the way.
+    private var postponed: (@MainActor () -> Void)?
     private var players: [String: Int32] = [:]      // process ids of IINA
     /// The app in front before this one: the one a service request comes from.
     private var lastExternalApp = NSWorkspace.shared.frontmostApplication
@@ -47,10 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let isDefault = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
         // A launch by the Services menu is followed by the request. If none comes, show the field.
         DispatchQueue.main.asyncAfter(deadline: .now() + (isDefault ? 0.3 : 3)) { [weak self] in
-            guard let self, !self.gotServiceRequest, self.windows.isEmpty else { return }
+            guard let self, !self.gotServiceRequest, !self.hasWindow else { return }
             let arguments = CommandLine.arguments
             if arguments.count == 3, arguments[1] == "--link" {
-                self.openWindow(typed: true).model.submit(arguments[2])
+                self.whenReady { self.openWindow(typed: true).model.submit(arguments[2]) }
             } else {
                 self.openByHand()
             }
@@ -72,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windows.forEach { $0.close() }
         waitWindows.values.forEach { $0.close() }
         settingsWindow?.close()
+        dependencyWindow?.close()
         return sessions.isEmpty ? .terminateNow : .terminateCancel
     }
 
@@ -90,11 +94,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let window = windows.last(where: { $0.model.phase == .input }) ?? windows.last {
             window.bringToFront()
         } else {
-            _ = openWindow(typed: true)
+            whenReady { _ = self.openWindow(typed: true) }
         }
     }
 
-    @objc func newWindow(_ sender: Any?) { _ = openWindow(typed: true) }
+    @objc func newWindow(_ sender: Any?) { whenReady { _ = self.openWindow(typed: true) } }
+
+    /// Does nothing but show what is missing until all programs are installed.
+    private func whenReady(_ action: @escaping @MainActor () -> Void) {
+        if dependencyWindow == nil {
+            let missing = ToolFinder().missing()
+            if missing.isEmpty { return action() }
+            LogStore.shared.write("missing: \(missing.map(\.name).sorted().joined(separator: ", "))")
+            let controller = DependencyWindowController()
+            controller.onClosed = { [weak self] isReady in
+                guard let self else { return }
+                let action = self.postponed
+                self.postponed = nil
+                self.dependencyWindow = nil
+                if isReady { action?() }
+                self.updatePresence()
+            }
+            dependencyWindow = controller
+            updatePresence()
+        }
+        postponed = action
+        dependencyWindow?.present()
+    }
 
     @objc func openSettings(_ sender: Any?) {
         if settingsWindow == nil {
@@ -164,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private var hasWindow: Bool { !windows.isEmpty || !waitWindows.isEmpty || settingsWindow != nil }
+    private var hasWindow: Bool { !windows.isEmpty || !waitWindows.isEmpty || settingsWindow != nil || dependencyWindow != nil }
 
     private var isIdle: Bool { !hasWindow && dialogs.isEmpty && sessions.isEmpty && !updates.isBusy }
 
@@ -176,11 +202,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let front = NSWorkspace.shared.frontmostApplication
         let app = front == .current ? lastExternalApp : front ?? lastExternalApp
         if let app, let bundleID = app.bundleIdentifier, Browser.isSupported(bundleID) {
-            openWindow(typed: false).model.readTab(.init(bundleID: bundleID, name: app.localizedName ?? bundleID))
+            let source = StreamModel.Source(bundleID: bundleID, name: app.localizedName ?? bundleID)
+            whenReady { self.openWindow(typed: false).model.readTab(source) }
         } else {
-            let model = openWindow(typed: true).model
-            model.openField()
-            model.onFailure?(.unsupportedBrowser(app?.localizedName))
+            let name = app?.localizedName
+            whenReady {
+                let model = self.openWindow(typed: true).model
+                model.openField()
+                model.onFailure?(.unsupportedBrowser(name))
+            }
         }
     }
 

@@ -43,6 +43,8 @@ Best with [IINA Stream Chat](https://github.com/Fogucoco/iina-stream-chat), whic
   brew install --cask iina
   ```
 
+  If something is missing, the app shows what it is, with the command to install it.
+
 - For the Services menu: Safari, Chrome, Edge, Brave, Arc, Vivaldi, Opera or Chromium. With other browsers, paste the link by hand.
 
 ## Install
