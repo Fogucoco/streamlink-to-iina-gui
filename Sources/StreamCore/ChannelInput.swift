@@ -11,6 +11,9 @@ public enum ChannelInput: Equatable {
             self = .link(link)
         } else if text.wholeMatch(of: /@?[A-Za-z0-9_-]{1,64}/) != nil, text.contains(where: { $0.isLetter || $0.isNumber }) {
             self = .name(text.trimmingPrefix("@").lowercased())
+        } else if text.firstMatch(of: /^(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d+)?(?:[\/?#]|$)/) != nil,
+                  let link = StreamLink("https://" + text) {
+            self = .link(link)      // "twitch.tv/name"
         } else {
             return nil
         }

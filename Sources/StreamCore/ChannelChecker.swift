@@ -137,6 +137,31 @@ public struct NameSearch: Equatable {
         case notFound
     }
 
+    /// Which channel to open. `.notFound`: nobody with this name is live.
+    public var opening: Decision {
+        if !silent.isEmpty { return .chooseBlindly(found + silent) }
+        let live = found.filter { if case .live = $0.status { return true } else { return false } }
+        if live.count > 1 { return .choose(live) }
+        return live.first.map(Decision.take) ?? .notFound
+    }
+
+    /// "Twitch: offline" and "Kick: doesn't exist", on two lines.
+    var summary: String {
+        infos.map { info in
+            let status: String
+            switch info.status {
+            case .live: status = tr("live", "в эфире")
+            case .offline: status = tr("offline", "офлайн")
+            case .banned(let permanently):
+                status = permanently ? tr("banned permanently", "в бане навсегда") : tr("banned", "в бане")
+            case .missing: status = tr("doesn’t exist", "не существует")
+            case .unavailable: status = tr("not available", "недоступен")
+            case .unknown: status = tr("no answer", "нет ответа")
+            }
+            return "\(info.channel.platform.name): \(status)"
+        }.joined(separator: "\n")
+    }
+
     /// Which channel becomes a favorite. Being live doesn't matter.
     public var favorite: Decision {
         if !silent.isEmpty { return .chooseBlindly(found + silent) }

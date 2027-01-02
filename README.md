@@ -58,7 +58,7 @@ Best with [iina-stream-chat](https://github.com/Fogucoco/iina-stream-chat), whic
 
 **From your favorites:** open the app and click a live channel. It starts in your default quality, without the list of qualities.
 
-**By hand:** open the app, click **+** and paste a link.
+**By hand:** open the app, click **+** and paste a link or type the name of a Twitch or Kick channel. The app opens the site where the channel is live, and asks if it is live on both.
 
 ### Favorites
 
