@@ -32,7 +32,6 @@ final class StreamModel: ObservableObject {
     @Published private(set) var isOpening = false
     @Published var selection: String?
     @Published private(set) var showsChatTip = false
-    @Published var chatTipExpanded = false
 
     /// The link was typed, so the window stays open after an error.
     private(set) var isTyped: Bool
@@ -328,7 +327,7 @@ final class StreamModel: ObservableObject {
     }
 
     /// Fixed states for the screenshots of `--render-ui`.
-    func preview(_ phase: Phase, title: String = "", qualities: [String] = [], tip: Bool = false, expanded: Bool = false,
+    func preview(_ phase: Phase, title: String = "", qualities: [String] = [], tip: Bool = false,
                  link: String? = nil, field: String? = nil, quality: String = "best") {
         request = QualityRequest(quality)
         self.link = link.flatMap(StreamLink.init)
@@ -339,6 +338,5 @@ final class StreamModel: ObservableObject {
         self.qualities = Qualities.sorted(qualities)
         selection = self.qualities.dropFirst().first?.name
         showsChatTip = tip
-        chatTipExpanded = expanded
     }
 }

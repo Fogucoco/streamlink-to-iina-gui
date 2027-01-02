@@ -116,6 +116,22 @@ final class SettingsTests: XCTestCase {
         XCTAssertNil(settings.fixedQuality)
     }
 
+    func testReset() {
+        let defaults = UserDefaults(suiteName: suite)!
+        var favorites = Favorites(defaults)
+        favorites.add(Favorite(channel: Channel(.twitch, "a")!))
+        settings.picked("480p", preselected: nil)
+        settings.fixedQuality = "720p"
+        settings.missingQuality = .best
+        settings.showsChatTip = false
+        settings.reset()
+        XCTAssertNil(settings.fixedQuality)
+        XCTAssertNil(settings.lastQuality)
+        XCTAssertEqual(settings.missingQuality, .lower)
+        XCTAssertTrue(settings.showsChatTip)
+        XCTAssertEqual(Favorites(defaults).all.count, 1, "the favorites stay")
+    }
+
     func testChatTip() {
         XCTAssertTrue(settings.showsChatTip)
         settings.showsChatTip = false

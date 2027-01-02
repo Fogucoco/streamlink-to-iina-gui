@@ -31,7 +31,7 @@ Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any oth
 4. Open a Twitch or Kick channel in your browser. In the menu bar, click **Safari > Services > Streamlink to IINA** (if you use another browser, its name is there instead of Safari). When macOS asks, allow access to the browser.
 5. The stream opens in IINA. To pick another quality, click **Choose Quality…** while it is loading.
 
-Best with [iina-stream-chat](https://github.com/Fogucoco/iina-stream-chat), which shows Twitch and Kick chat in IINA's sidebar.
+Best with [IINA Stream Chat](https://github.com/Fogucoco/iina-stream-chat), which shows Twitch and Kick chat in IINA's sidebar.
 
 ## Requirements
 
@@ -87,8 +87,9 @@ Choose **Streamlink to IINA > Settings…** (⌘,) while a window of the app is 
 
 - **Default quality:** **Automatic** is the quality you picked last, or the best one if you haven't picked any. With a fixed quality, picking another one counts for that stream only.
 - **If not available:** what to do if a stream doesn't have that quality: play the next lower, the next higher or the best one, or show the list.
-- **Recommend the chat plugin:** the "Chat beside the video" message in the stream window. It is never shown while the plugin is installed.
+- **Recommend the IINA Stream Chat plugin:** the "Chat beside the video" line. It is never shown while the plugin is installed.
 - **Update automatically:** see [Updates](#updates).
+- **Reset Settings…** sets the quality and the recommendation back, and the order of the favorites if you want. Your favorite channels stay.
 
 ## When a stream drops or ends
 
@@ -98,7 +99,7 @@ If the connection breaks, the app shows what it is doing and reconnects in the s
 
 ## Chat beside the video
 
-Twitch and Kick chat in IINA's sidebar comes from a separate plugin, [iina-stream-chat](https://github.com/Fogucoco/iina-stream-chat). It is optional.
+Twitch and Kick chat in IINA's sidebar comes from a separate plugin, [IINA Stream Chat](https://github.com/Fogucoco/iina-stream-chat). It is optional. Install it in IINA, in **Settings > Plugins > Get Plugins…**, where it is called Stream Chat.
 
 ## Updates
 

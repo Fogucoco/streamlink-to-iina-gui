@@ -62,6 +62,11 @@ final class FavoritesModel: ObservableObject {
         sort()
     }
 
+    func resetOrder() {
+        launches.reset()
+        sort(always: true)
+    }
+
     func find(_ name: String) async -> NameSearch { await checker.find(name) }
 
     // MARK: Status

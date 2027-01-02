@@ -75,6 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return sessions.isEmpty ? .terminateNow : .terminateCancel
     }
 
+    /// The user may have installed the chat plugin meanwhile.
+    func applicationDidBecomeActive(_ notification: Notification) { windows.forEach { $0.model.refreshChatTip() } }
+
     func applicationWillTerminate(_ notification: Notification) {
         windows.forEach { $0.model.cancel() }
         waitWindows.values.forEach { $0.model.stop() }
@@ -102,10 +105,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self?.settingsWindow = nil
                 self?.updatePresence()
             }
+            controller.onResetOrder = { [weak self] in self?.favorites.resetOrder() }
             settingsWindow = controller
             updatePresence()
         }
         settingsWindow?.present()
+    }
+
+    @objc func resetSettings(_ sender: Any?) {
+        openSettings(sender)
+        settingsWindow?.askToReset()
     }
 
     @objc func checkForUpdates(_ sender: Any?) { updates.check() }
@@ -294,6 +303,7 @@ enum MainMenu {
             (tr("About \(appName)", "О приложении \(appName)"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
             (tr("Check for Updates…", "Проверить обновления…"), #selector(AppDelegate.checkForUpdates(_:)), ""),
             (tr("Settings…", "Настройки…"), #selector(AppDelegate.openSettings(_:)), ","),
+            (tr("Reset Settings…", "Сбросить настройки…"), #selector(AppDelegate.resetSettings(_:)), ""),
             (tr("Quit \(appName)", "Завершить \(appName)"), #selector(NSApplication.terminate(_:)), "q"),
         ])
         add(tr("File", "Файл"), [

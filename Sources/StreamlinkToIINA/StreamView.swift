@@ -44,10 +44,15 @@ struct StreamView: View {
                         .disabled(model.text.isEmpty || model.isSearching)
                 }
             } else {
-                PlusButton(action: model.openField)
-                    // Escape closes the window, as it did with the field.
-                    .background(Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true))
+                HStack {
+                    PlusButton(action: model.openField)
+                        // Escape closes the window, as it did with the field.
+                        .background(Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true))
+                    if model.showsChatTip { PluginTip(hide: model.hideChatTip) }
+                }
             }
+            // Without favorites the field is always there, so the recommendation gets a line of its own.
+            if favorites.isEmpty && model.showsChatTip { PluginTip(hide: model.hideChatTip) }
         }
     }
 
@@ -56,7 +61,6 @@ struct StreamView: View {
     private var stream: some View {
         VStack(alignment: .leading, spacing: 14) {
             content
-            if model.showsChatTip { ChatTip(isExpanded: $model.chatTipExpanded, hide: model.hideChatTip) }
             HStack {
                 if model.phase == .lookingUp || (model.phase == .starting && model.request != .best) {
                     Button(tr("Play Best Now", "Сразу в лучшем"), action: model.playBest)
@@ -67,7 +71,11 @@ struct StreamView: View {
                     Button(tr("Choose Quality…", "Выбрать качество…"), action: model.chooseQuality)
                         .disabled(model.isOpening)
                 }
-                Spacer(minLength: 0)
+                if model.phase == .choosing && !model.isTyped && model.showsChatTip {
+                    PluginTip(isNarrow: true, hide: model.hideChatTip)
+                } else {
+                    Spacer(minLength: 0)
+                }
                 Button(tr("Cancel", "Отмена")) { if !model.returnToFavorites() { close() } }.keyboardShortcut(.cancelAction)
                 if model.phase == .choosing {
                     Button(tr("Play", "Смотреть"), action: model.playSelection)
@@ -195,36 +203,5 @@ private struct PlusButton: View {
         .keyboardShortcut("l")
         .help(tr("Add or open a channel (⌘L)", "Добавить или открыть канал (⌘L)"))
         .accessibilityLabel(tr("Add or open a channel", "Добавить или открыть канал"))
-    }
-}
-
-/// A quiet recommendation of iina-stream-chat, shown while the plugin is not installed.
-private struct ChatTip: View {
-    @Binding var isExpanded: Bool
-    let hide: () -> Void
-
-    var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(tr("The iina-stream-chat plugin shows Twitch and Kick chat in IINA’s sidebar, beside the video.",
-                        "Плагин iina-stream-chat показывает чат Twitch и Kick в боковой панели IINA, рядом с видео."))
-                Text(tr("Double-click the downloaded file to install it. Then enable the plugin in IINA’s Settings > Plugins and turn off Edge-to-Edge Video. It needs IINA 1.5.0 or later.",
-                        "Дважды щёлкните скачанный файл, чтобы установить его. Затем включите плагин в настройках IINA, в разделе «Плагины», и выключите Edge-to-Edge Video. Нужна IINA 1.5.0 или новее."))
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Button(tr("Download", "Скачать")) { NSWorkspace.shared.open(ChatPlugin.download) }
-                    Button(tr("Open on GitHub", "Открыть на GitHub")) { NSWorkspace.shared.open(ChatPlugin.page) }
-                    Spacer()
-                    Button(tr("Don’t Show Again", "Не показывать"), action: hide)
-                        .help(tr("You can turn it on again in Settings", "Включить снова можно в настройках"))
-                }
-            }
-            .font(.callout)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 8)
-        } label: {
-            Text(tr("Chat beside the video", "Чат рядом с видео")).foregroundStyle(.secondary)
-        }
     }
 }

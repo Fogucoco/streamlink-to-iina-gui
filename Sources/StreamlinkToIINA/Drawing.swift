@@ -58,11 +58,12 @@ enum Drawing {
             let empty = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!), launches: Launches(UserDefaults(suiteName: suite)!))
             let favorites = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!), launches: Launches(UserDefaults(suiteName: suite)!))
             favorites.preview(sampleChannels, at: sampleTime)
-            for (name, model, field) in [
-                ("input", empty, ""), ("favorites", favorites, nil), ("favorites-field", favorites, "some_channel"),
-            ] as [(String, FavoritesModel, String?)] {
+            for (name, model, field, tip) in [
+                ("input", empty, "", false), ("input-tip", empty, "", true), ("favorites", favorites, nil, false),
+                ("favorites-tip", favorites, nil, true), ("favorites-field", favorites, "some_channel", true),
+            ] as [(String, FavoritesModel, String?, Bool)] {
                 let stream = StreamModel(typed: true, favorites: model)
-                stream.preview(.input, field: field)
+                stream.preview(.input, tip: tip, field: field)
                 try save(StreamView(model: stream, close: {}), to: "\(folder)/\(name)-\(language).png")
             }
             for (name, setUp) in [
@@ -73,20 +74,23 @@ enum Drawing {
                 ("choosing-short", { $0.preview(.choosing, title: "some_channel", qualities: qualities) }),
                 ("choosing-favorite", { $0.preview(.choosing, title: longTitle, qualities: qualities, link: "https://www.twitch.tv/north_fox") }),
                 ("choosing-channel", { $0.preview(.choosing, title: "other", qualities: qualities, link: "https://kick.com/other") }),
-                ("tip", { $0.preview(.choosing, title: "some_channel", qualities: qualities, tip: true, expanded: true) }),
                 ("starting", { $0.preview(.starting, title: "some_channel") }),
                 ("starting-fixed", { $0.preview(.starting, title: longTitle, link: "https://www.twitch.tv/north_fox", quality: "1080p60") }),
             ] as [(String, (StreamModel) -> Void)] {
-                let model = StreamModel(typed: true, favorites: favorites)
+                let model = StreamModel(typed: false, favorites: favorites)     // as from the Services menu
                 setUp(model)
                 try save(StreamView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
             }
             for (name, quality) in [("settings", nil), ("settings-fixed", "720p60")] as [(String, String?)] {
                 let settings = Preferences(UserDefaults(suiteName: suite)!)
                 settings.fixedQuality = quality
-                try save(SettingsView(model: SettingsModel(settings: settings, updatesAutomatically: true, setUpdates: { _ in })),
+                try save(SettingsView(model: SettingsModel(settings: settings, updatesAutomatically: true, setUpdates: { _ in }), version: "1.2.3"),
                          to: "\(folder)/\(name)-\(language).png")
             }
+            for (name, showsSteps) in [("plugin", false), ("plugin-steps", true)] {
+                try save(PluginCard(showsSteps: showsSteps), to: "\(folder)/\(name)-\(language).png")
+            }
+            try save(SettingsWindowController.makeResetAlert(), to: "\(folder)/reset-\(language).png")
             for (name, trouble) in [
                 ("trouble-nodata", .noData), ("trouble-connecting", .connecting(attempt: 3, total: 8)),
                 ("trouble-retry", .retry(attempt: 4, total: 8, seconds: 10)),
@@ -132,6 +136,16 @@ enum Drawing {
         window.setContentSize(view.fittingSize)
         view.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        try write(view, to: path)
+    }
+
+    private static func save(_ alert: NSAlert, to path: String) throws {
+        alert.layout()
+        guard let view = alert.window.contentView else { return }
+        try write(view, to: path)
+    }
+
+    private static func write(_ view: NSView, to path: String) throws {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
