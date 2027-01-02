@@ -15,7 +15,7 @@ brew install python streamlink ffmpeg && brew install --cask iina
 These help without a real stream:
 
 - `./scripts/simulate.sh` plays a made-up stream that ends and comes back, in the real app and IINA. With `--drop` the connection breaks instead.
-- `"build/Streamlink to IINA.app/Contents/MacOS/StreamlinkToIINA" --render-ui <folder>` draws every window and dialog in every state, in both languages and in the dark look.
+- `"build/Streamlink to IINA.app/Contents/MacOS/StreamlinkToIINA" --render-ui <folder>` draws every window and dialog in every state, in both languages and in the dark look. With `--render-readme docs/images` it draws the pictures of the README.
 - `./scripts/test-update.sh` updates test copies of the built app.
 
 ## The code

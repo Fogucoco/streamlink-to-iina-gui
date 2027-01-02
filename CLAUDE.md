@@ -20,6 +20,7 @@ The repository is public. Never commit secrets, personal data or paths from the 
 swift test --scratch-path build/test --filter QualityTests
 python3 -I Tests/player/test_player.py PlayerTests.test_recording_ends_quietly
 "build/Streamlink to IINA.app/Contents/MacOS/StreamlinkToIINA" --render-ui <folder>   # pictures of every window state
+"build/Streamlink to IINA.app/Contents/MacOS/StreamlinkToIINA" --render-readme docs/images   # the README's pictures, with title bars and invented channels
 ```
 
 Builds and the Python tests fail in Claude Code's sandbox (compiler temp files, Unix sockets), so run them outside it.

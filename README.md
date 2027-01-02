@@ -6,7 +6,7 @@ Watch Twitch and Kick streams in [IINA](https://iina.io) on macOS. Streamlink to
 
 Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any other page streamlink supports, and the stream opens in IINA.
 
-<img src="docs/images/choose-quality.png" alt="Choosing the quality of a Twitch stream before it opens in IINA" width="400">
+<img src="docs/images/favorites.png" alt="Favorite Twitch and Kick channels with their viewers, games and stream time" width="400"> <img src="docs/images/starting.png" alt="A Twitch stream on its way to IINA" width="400">
 
 ## Features
 
@@ -69,6 +69,8 @@ After the installation, you pick from the list of qualities for every stream. To
 - **Play Best Now** starts the best one.
 - **Cancel** goes back to the favorites. If you started from the browser, it closes the window. If IINA is already opening, it quits again.
 
+<img src="docs/images/choose-quality.png" alt="Choosing the quality of a Twitch stream before it opens in IINA" width="400">
+
 ### Favorites
 
 To add a channel, click **+**, type its name or paste its link, and press Return or click **Add to Favorites**. The app looks for a name on both Twitch and Kick, and asks if it finds it on both. The star in the stream window adds the channel too.
@@ -86,6 +88,8 @@ After playback starts, the app has no window and no icon. It quits by itself whe
 ## Settings
 
 Click the gear under your favorites, or choose **Streamlink to IINA > Settings…** (⌘,) while a window of the app is open.
+
+<img src="docs/images/settings.png" alt="The settings of Streamlink to IINA" width="400">
 
 - **Default quality:** with **Manual**, the app shows the list of qualities for every stream, with your last choice selected. With any other setting, streams start at once in that quality, with 60 frames per second if the stream has them, and picking another one counts for that stream only.
 - **If not available:** (not for **Manual** and **Best**) what to do if a stream doesn't have that quality: play the next lower, the next higher or the best one, or show the list.
