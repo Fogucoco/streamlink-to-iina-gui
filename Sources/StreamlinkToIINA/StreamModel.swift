@@ -5,7 +5,7 @@ import StreamCore
 @MainActor
 final class StreamModel: ObservableObject {
     enum Phase: Equatable {
-        case input          // waiting for a typed link
+        case input          // favorites and the field for a link or name
         case readingTab     // asking the browser
         case lookingUp      // streamlink --json is running
         case choosing
@@ -20,6 +20,10 @@ final class StreamModel: ObservableObject {
 
     @Published private(set) var phase: Phase
     @Published var text = ""
+    /// The field is hidden behind the plus button. Without favorites it is always shown.
+    @Published private(set) var isFieldOpen = false
+    /// A name is being looked up on Twitch and Kick.
+    @Published private(set) var isSearching = false
     @Published private(set) var title = ""
     @Published private(set) var qualities: [Quality] = []
     @Published var selection: String?
@@ -31,9 +35,12 @@ final class StreamModel: ObservableObject {
     var onFailure: ((Failure) -> Void)?
     var onStarted: (() -> Void)?
     var onChatTipHidden: (() -> Void)?
+    /// Asks on which site a channel is. An empty answer means "cancel".
+    var onChoice: ((ChannelChoice, @escaping ([ChannelInfo]) -> Void) -> Void)?
     /// Starts a session and keeps it after the window is gone. `onEvent` tells whether the window dealt with the event.
     var play: ((StreamLink, _ quality: String, _ title: String, _ onEvent: @escaping (PlayerSession.Event) -> Bool) throws -> PlayerSession)?
 
+    let favorites: FavoritesModel
     private(set) var link: StreamLink?
     private var preselected: String?
     private var process: ChildProcess?
@@ -42,8 +49,9 @@ final class StreamModel: ObservableObject {
     private var attempt = 0
     private let settings = Preferences()
 
-    init(typed: Bool) {
+    init(typed: Bool, favorites: FavoritesModel) {
         isTyped = typed
+        self.favorites = favorites
         phase = typed ? .input : .readingTab
     }
 
@@ -53,6 +61,74 @@ final class StreamModel: ObservableObject {
     func hideChatTip() {
         settings.showsChatTip = false
         onChatTipHidden?()
+    }
+
+    // MARK: Favorites
+
+    func openField() { isFieldOpen = true }
+
+    func closeField() {
+        cancel()
+        text = ""
+        isFieldOpen = false
+    }
+
+    /// Adds the channel in the field to the favorites. Being live doesn't matter.
+    func addFavorite() {
+        guard phase == .input, !isSearching else { return }
+        switch ChannelInput(text) {
+        case .link(let link):
+            guard let channel = link.channel else { return fail(.notChannel) }
+            finishAdding([ChannelInfo(channel: channel, status: .unknown)])
+        case .name(let name):
+            search(name) { [weak self] search in
+                switch search.favorite {
+                case .take(let info): self?.finishAdding([info])
+                case .choose(let infos): self?.ask(.favorite(search.name, infos))
+                case .chooseBlindly(let infos): self?.ask(.favoriteBlindly(search.name, infos, silent: search.silent))
+                case .notFound: self?.fail(.channelNotFound(search.name))
+                }
+            }
+        case nil:
+            fail(.notWebLink)
+        }
+    }
+
+    private func ask(_ choice: ChannelChoice) {
+        onChoice?(choice) { [weak self] infos in
+            if !infos.isEmpty { self?.finishAdding(infos) }
+        }
+    }
+
+    private func finishAdding(_ infos: [ChannelInfo]) {
+        favorites.add(infos)
+        closeField()
+    }
+
+    private func search(_ name: String, then: @escaping (NameSearch) -> Void) {
+        let current = nextAttempt()
+        isSearching = true
+        Task {
+            let result = await favorites.find(name)
+            guard attempt == current else { return }
+            isSearching = false
+            then(result)
+        }
+    }
+
+    /// Plays without showing the list of qualities.
+    func play(_ channel: Channel) {
+        guard phase == .input, let link = StreamLink(channel.url) else { return }
+        var title = favorites.favorite(channel)?.name ?? channel.name
+        if case .live(let live) = favorites.infos[channel]?.status, let text = live.title { title += " – " + text }
+        if settings.prefersBest {
+            self.link = link
+            self.title = title
+            LogStore.shared.write("favorite: \(link.original)")
+            start(quality: "best")
+        } else {
+            lookUp(link, title: title, playsAtOnce: true)
+        }
     }
 
     // MARK: Steps
@@ -89,7 +165,7 @@ final class StreamModel: ObservableObject {
         lookUp(link, title: nil)
     }
 
-    private func lookUp(_ link: StreamLink, title: String?) {
+    private func lookUp(_ link: StreamLink, title: String?, playsAtOnce: Bool = false) {
         self.link = link
         self.title = title ?? link.fallbackTitle
         let current = nextAttempt()
@@ -106,7 +182,9 @@ final class StreamModel: ObservableObject {
                         self.process = nil
                         switch result {
                         case .failure(let failure): self.fail(failure)
-                        case .success(let info): self.show(info)
+                        case .success(let info):
+                            self.show(info)
+                            if playsAtOnce { self.playSelection() }
                         }
                     }
                 }
@@ -170,6 +248,7 @@ final class StreamModel: ObservableObject {
 
     private func nextAttempt() -> Int {
         attempt += 1
+        isSearching = false
         process?.kill()
         process = nil
         session?.cancel()
@@ -180,13 +259,23 @@ final class StreamModel: ObservableObject {
     private func fail(_ failure: Failure) {
         cancel()
         LogStore.shared.write("error: \(failure)")
-        if case .noLink = failure { isTyped = true }    // the user can paste the link instead
-        if isTyped { phase = .input }
+        if case .noLink = failure {     // the user can paste the link instead
+            isTyped = true
+            openField()
+        }
+        if isTyped {
+            phase = .input
+            favorites.show()
+        }
         onFailure?(failure)
     }
 
     /// Fixed states for the screenshots of `--render-ui`.
-    func preview(_ phase: Phase, title: String = "", qualities: [String] = [], tip: Bool = false, expanded: Bool = false) {
+    func preview(_ phase: Phase, title: String = "", qualities: [String] = [], tip: Bool = false, expanded: Bool = false,
+                 link: String? = nil, field: String? = nil) {
+        self.link = link.flatMap(StreamLink.init)
+        text = field ?? ""
+        isFieldOpen = field != nil
         self.phase = phase
         self.title = title
         self.qualities = Qualities.sorted(qualities)

@@ -22,6 +22,8 @@ public enum Failure: Error, Equatable {
     case unsupportedBrowser(String?)
     case noLink(browser: String)
     case notWebLink
+    case notChannel
+    case channelNotFound(String)
     case streamEnded
     case connectionLost
     case unexpected(String)
@@ -69,6 +71,8 @@ public enum Failure: Error, Equatable {
         case .unsupportedBrowser: return tr("Can’t read the link from this app", "Не удаётся взять ссылку из этого приложения")
         case .noLink: return tr("There is no link in the tab", "Во вкладке нет ссылки")
         case .notWebLink: return tr("This is not a web link", "Это не веб-ссылка")
+        case .notChannel: return tr("This is not a channel", "Это не канал")
+        case .channelNotFound(let name): return tr("There is no channel “\(name)”", "Канала «\(name)» нет")
         case .streamEnded: return tr("The stream has ended", "Стрим закончился")
         case .connectionLost: return tr("The connection was lost", "Соединение потеряно")
         case .unexpected: return tr("Something went wrong", "Что-то пошло не так")
@@ -106,6 +110,10 @@ public enum Failure: Error, Equatable {
                       "В активной вкладке \(browser) нет веб-страницы. Вставьте ссылку вручную.")
         case .notWebLink:
             return tr("The link must start with http:// or https://.", "Ссылка должна начинаться с http:// или https://.")
+        case .notChannel:
+            return tr("Only Twitch and Kick channels can be favorites.", "В избранное можно добавить только каналы Twitch и Kick.")
+        case .channelNotFound:
+            return tr("It was not found on Twitch or Kick. Check the spelling.", "Его нет ни на Twitch, ни на Kick. Проверьте, нет ли опечатки.")
         case .streamEnded:
             return tr("The channel is no longer live. If the streamer has a technical problem, you can wait until the stream is back.",
                       "Канал больше не ведёт эфир. Если у стримера сбой, можно подождать, пока стрим вернётся.")

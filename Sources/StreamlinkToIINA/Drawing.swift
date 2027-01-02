@@ -49,26 +49,38 @@ enum Drawing {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         let qualities = ["1080p60", "720p60", "480p", "360p", "160p", "audio_only", "best", "worst"]
         let longTitle = "some_channel – A stream title that is so long that it needs a second line in the window"
+        // Its own storage, so that the user's settings stay as they are.
+        let suite = "app.streamlink-to-iina.pictures"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         for language in [Language.en, .ru] {
             Language.current = language
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            let empty = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!))
+            let favorites = FavoritesModel(favorites: Favorites(UserDefaults(suiteName: suite)!))
+            favorites.preview(sampleChannels, at: sampleTime)
+            for (name, model, field) in [
+                ("input", empty, ""), ("favorites", favorites, nil), ("favorites-field", favorites, "some_channel"),
+            ] as [(String, FavoritesModel, String?)] {
+                let stream = StreamModel(typed: true, favorites: model)
+                stream.preview(.input, field: field)
+                try save(StreamView(model: stream, close: {}), to: "\(folder)/\(name)-\(language).png")
+            }
             for (name, setUp) in [
-                ("input", { $0.preview(.input) }),
                 ("loading", { $0.preview(.lookingUp, title: "some_channel", tip: true) }),
                 ("choosing", { $0.preview(.choosing, title: "some_channel – A long stream title", qualities: qualities, tip: true) }),
                 ("loading-long", { $0.preview(.lookingUp, title: longTitle) }),
                 ("choosing-long", { $0.preview(.choosing, title: longTitle, qualities: qualities) }),
                 ("choosing-short", { $0.preview(.choosing, title: "some_channel", qualities: qualities) }),
+                ("choosing-favorite", { $0.preview(.choosing, title: longTitle, qualities: qualities, link: "https://www.twitch.tv/north_fox") }),
+                ("choosing-channel", { $0.preview(.choosing, title: "other", qualities: qualities, link: "https://kick.com/other") }),
                 ("tip", { $0.preview(.choosing, title: "some_channel", qualities: qualities, tip: true, expanded: true) }),
                 ("starting", { $0.preview(.starting, title: "some_channel") }),
             ] as [(String, (StreamModel) -> Void)] {
-                let model = StreamModel(typed: true)
+                let model = StreamModel(typed: true, favorites: favorites)
                 setUp(model)
                 try save(StreamView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
             }
             for (name, quality) in [("settings", nil), ("settings-fixed", "720p60")] as [(String, String?)] {
-                // Its own storage, so that the user's settings stay as they are.
-                let suite = "app.streamlink-to-iina.pictures"
-                defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
                 let settings = Preferences(UserDefaults(suiteName: suite)!)
                 settings.fixedQuality = quality
                 try save(SettingsView(model: SettingsModel(settings: settings, updatesAutomatically: true, setUpdates: { _ in })),
@@ -91,6 +103,22 @@ enum Drawing {
                 model.preview(phase, secondsLeft: seconds, canTryNow: canTry)
                 try save(WaitView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
             }
+        }
+    }
+
+    private static let sampleTime = Date(timeIntervalSince1970: 1_800_000_000)
+    private static var sampleChannels: [ChannelInfo] {
+        func live(_ viewers: Int?, _ minutes: Double, _ game: String, _ title: String) -> ChannelInfo.Status {
+            .live(.init(viewers: viewers, start: sampleTime.addingTimeInterval(-minutes * 60), game: game, title: title))
+        }
+        return ([
+            (.twitch, "north_fox", live(12480, 192, "Hollow Knight", "Blind run, day three")),
+            (.kick, "lunar-kit", live(3905, 47, "Just Chatting", "A title that is much too long for one line of the list")),
+            (.kick, "slow-comet", live(nil, 65, "Escape From Tarkov", "One more raid")),
+            (.kick, "north_fox", .offline), (.twitch, "silent_owl", .unknown), (.twitch, "loud_badger", .banned(permanently: false)),
+            (.twitch, "old_raven", .banned(permanently: true)), (.kick, "gone_channel", .missing),
+        ] as [(Channel.Platform, String, ChannelInfo.Status)]).compactMap { platform, name, status in
+            Channel(platform, name).map { ChannelInfo(channel: $0, name: name, status: status) }
         }
     }
 

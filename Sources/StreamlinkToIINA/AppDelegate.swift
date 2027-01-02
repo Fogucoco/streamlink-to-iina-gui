@@ -7,6 +7,7 @@ let openRequest = Notification.Name("app.streamlink-to-iina.open")
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let updates = Updates()
+    private let favorites = FavoritesModel()
     private var windows: [StreamWindowController] = []
     private var dialogs: [Dialog] = []
     private var sessions: [String: PlayerSession] = [:]
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ notification: Notification) {
         LogStore.shared.write("launched")
         updates.isPlaying = { [weak self] in self?.sessions.isEmpty == false }
+        favorites.isShown = { [weak self] in self?.windows.contains { $0.model.phase == .input } == true }
         updates.onFinished = { [weak self] in self?.updatePresence() }
         // Not in a simulation (scripts/simulate.sh).
         if ProcessInfo.processInfo.environment["STREAMLINK_TO_IINA_BIN"] == nil { updates.start() }
@@ -113,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func openWindow(typed: Bool) -> StreamWindowController {
-        let controller = StreamWindowController(typed: typed)
+        let controller = StreamWindowController(typed: typed, favorites: favorites)
         controller.onClosed = { [weak self] closed in
             self?.windows.removeAll { $0 === closed }
             self?.updatePresence()
@@ -167,7 +169,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let app, let bundleID = app.bundleIdentifier, Browser.isSupported(bundleID) {
             openWindow(typed: false).model.readTab(.init(bundleID: bundleID, name: app.localizedName ?? bundleID))
         } else {
-            openWindow(typed: true).model.onFailure?(.unsupportedBrowser(app?.localizedName))
+            let model = openWindow(typed: true).model
+            model.openField()
+            model.onFailure?(.unsupportedBrowser(app?.localizedName))
         }
     }
 

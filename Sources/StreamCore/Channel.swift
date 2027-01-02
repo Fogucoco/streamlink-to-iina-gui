@@ -2,8 +2,11 @@ import Foundation
 
 /// A live Twitch or Kick channel. The rules follow src/core/channel.ts of iina-stream-chat, so the
 /// app and the plugin agree on what a channel is.
-public struct Channel: Equatable {
-    public enum Platform { case twitch, kick }
+public struct Channel: Hashable, Sendable {
+    public enum Platform: CaseIterable, Sendable {
+        case twitch, kick
+        public var name: String { self == .twitch ? "Twitch" : "Kick" }
+    }
     public let platform: Platform
     public let name: String
 
@@ -17,7 +20,8 @@ public struct Channel: Equatable {
         "settings", "subscriptions", "video", "videos",
     ]
 
-    private init?(_ platform: Platform, _ rawName: String) {
+    /// nil if the site doesn't allow such a name.
+    public init?(_ platform: Platform, _ rawName: String) {
         let name = rawName.lowercased()
         switch platform {
         case .twitch:

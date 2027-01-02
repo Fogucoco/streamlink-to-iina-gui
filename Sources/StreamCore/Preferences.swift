@@ -24,6 +24,9 @@ public struct Preferences {
         nonmutating set { defaults.set(newValue, forKey: "showsChatTip") }
     }
 
+    /// Whether the best quality will be preselected, whatever the stream offers.
+    public var prefersBest: Bool { [nil, "best"].contains(fixedQuality ?? lastQuality) }
+
     /// The quality to preselect in `available`, which must be sorted from best to worst.
     public func preselected(from available: [Quality]) -> Quality? {
         let wanted = fixedQuality ?? lastQuality

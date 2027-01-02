@@ -3,10 +3,57 @@ import SwiftUI
 
 struct StreamView: View {
     @ObservedObject var model: StreamModel
+    @ObservedObject var favorites: FavoritesModel
     let close: () -> Void
     @FocusState private var fieldFocused: Bool
 
+    init(model: StreamModel, close: @escaping () -> Void) {
+        self.model = model
+        favorites = model.favorites
+        self.close = close
+    }
+
     var body: some View {
+        Group {
+            if model.phase == .input { start } else { stream }
+        }
+        .padding(20)
+        .frame(width: 400)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: Favorites and the field
+
+    private var start: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            FavoritesView(model: favorites, play: model.play)
+            if model.isFieldOpen || favorites.isEmpty {
+                TextField(tr("Link, or a name on Twitch or Kick", "Ссылка или ник на Twitch или Kick"), text: $model.text)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($fieldFocused)
+                    .onAppear { fieldFocused = true }
+                HStack {
+                    Button(action: model.addFavorite) { Label(tr("Add to Favorites", "В избранное"), systemImage: "star") }
+                        .disabled(model.text.isEmpty || model.isSearching)
+                    if model.isSearching { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Button(tr("Cancel", "Отмена"), action: favorites.isEmpty ? close : model.closeField)
+                        .keyboardShortcut(.cancelAction)
+                    Button(tr("Continue", "Продолжить"), action: model.submit)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(model.text.isEmpty || model.isSearching)
+                }
+            } else {
+                PlusButton(action: model.openField)
+                    // Escape closes the window, as it did with the field.
+                    .background(Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true))
+            }
+        }
+    }
+
+    // MARK: One stream
+
+    private var stream: some View {
         VStack(alignment: .leading, spacing: 14) {
             content
             if model.showsChatTip { ChatTip(isExpanded: $model.chatTipExpanded, hide: model.hideChatTip) }
@@ -17,39 +64,26 @@ struct StreamView: View {
                 }
                 Spacer()
                 Button(tr("Cancel", "Отмена"), action: close).keyboardShortcut(.cancelAction)
-                if model.phase == .input {
-                    Button(tr("Continue", "Продолжить"), action: model.submit)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(model.text.isEmpty)
-                } else {
-                    Button(tr("Play", "Смотреть"), action: model.playSelection)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(model.phase != .choosing || model.selection == nil)
-                }
+                Button(tr("Play", "Смотреть"), action: model.playSelection)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(model.phase != .choosing || model.selection == nil)
             }
         }
-        .padding(20)
-        .frame(width: 400)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var content: some View {
-        if model.phase == .input {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(tr("Link to the stream or video", "Ссылка на стрим или видео")).font(.headline)
-                TextField("https://", text: $model.text)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($fieldFocused)
-                    .onAppear { fieldFocused = true }
-            }
-        } else {
+        HStack(alignment: .top) {
             // Always two lines high: the title changes when the qualities arrive, and the buttons must not move.
             Text(model.title).font(.headline).lineLimit(2, reservesSpace: true).truncationMode(.tail)
-            if model.phase == .choosing {
-                qualityList
-            } else {
-                loading
+            Spacer()
+            if let channel = model.link?.channel {
+                StarButton(isOn: favorites.contains(channel)) { favorites.toggle(channel) }
             }
+        }
+        if model.phase == .choosing {
+            qualityList
+        } else {
+            loading
         }
     }
 
@@ -98,6 +132,41 @@ extension Quality {
         case "best": return tr("Best", "Лучшее")
         default: return name
         }
+    }
+}
+
+private struct StarButton: View {
+    let isOn: Bool
+    let action: () -> Void
+
+    private var label: String {
+        isOn ? tr("Remove from Favorites", "Убрать из избранного") : tr("Add to Favorites", "Добавить в избранное")
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isOn ? "star.fill" : "star").font(.title3)
+                .foregroundStyle(isOn ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary))
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct PlusButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus").font(.system(size: 14, weight: .medium)).frame(width: 28, height: 28)
+                .background(Color.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("l")
+        .help(tr("Add or open a channel (⌘L)", "Добавить или открыть канал (⌘L)"))
+        .accessibilityLabel(tr("Add or open a channel", "Добавить или открыть канал"))
     }
 }
 
