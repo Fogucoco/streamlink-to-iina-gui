@@ -10,7 +10,7 @@ Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any oth
 
 ## Features
 
-- Remembers the quality you picked last.
+- Remembers the quality you picked last, or always starts with the one you set.
 - **Play Best Now** starts the best quality without waiting for the list.
 - Reconnects live Twitch and Kick channels after a dropped connection, in the same window.
 - Says when a live stream has ended, and can wait for it to come back.
@@ -61,6 +61,14 @@ If the service is missing from the menu, turn it on in **System Settings > Keybo
 
 After playback starts, the app has no window and no icon. It quits by itself when the last player is closed.
 
+## Settings
+
+Choose **Streamlink to IINA > Settings…** (⌘,) while a window of the app is open.
+
+- **Default quality:** **Automatic** preselects the quality you picked last. With a fixed quality, picking another one counts for that stream only. If a stream doesn't have the fixed quality, the next lower one is preselected. **Play Best Now** always plays the best one.
+- **Recommend the chat plugin:** the "Chat beside the video" message in the stream window. It is never shown while the plugin is installed.
+- **Update automatically:** see [Updates](#updates).
+
 ## When a stream drops or ends
 
 If the connection breaks, the app shows what it is doing and reconnects in the same IINA window. If the channel goes offline, it can wait for the stream to come back.
@@ -73,7 +81,7 @@ Twitch and Kick chat in IINA's sidebar comes from a separate plugin, [iina-strea
 
 ## Updates
 
-The app looks for a new version once a day, downloads it in the background and installs it when it quits, so a stream is never interrupted. To check at once, choose **Streamlink to IINA > Check for Updates…** while its window is open. Updates come from this repository's releases, through [Sparkle](https://sparkle-project.org), and are installed only if their signature is right.
+The app looks for a new version once a day, downloads it in the background and installs it when it quits, so a stream is never interrupted. To stop this, turn off **Update automatically** in the settings. To check at once, choose **Streamlink to IINA > Check for Updates…** while its window is open. Updates come from this repository's releases, through [Sparkle](https://sparkle-project.org), and are installed only if their signature is right.
 
 After an update, macOS may ask for access to the browser again. The app has no permanent signature, so macOS takes every version for a new app.
 

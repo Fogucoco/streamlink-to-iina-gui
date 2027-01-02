@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var waitWindows: [String: WaitWindowController] = [:]
     /// Sessions with a stuck picture. nil: the user has hidden the window.
     private var troubleWindows: [String: TroubleWindowController?] = [:]
+    private var settingsWindow: SettingsWindowController?
     private var players: [String: Int32] = [:]      // process ids of IINA
     /// The app in front before this one: the one a service request comes from.
     private var lastExternalApp = NSWorkspace.shared.frontmostApplication
@@ -68,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if sessions.isEmpty || isLogout { return .terminateNow }
         windows.forEach { $0.close() }
         waitWindows.values.forEach { $0.close() }
+        settingsWindow?.close()
         return sessions.isEmpty ? .terminateNow : .terminateCancel
     }
 
@@ -89,6 +91,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func newWindow(_ sender: Any?) { _ = openWindow(typed: true) }
 
+    @objc func openSettings(_ sender: Any?) {
+        if settingsWindow == nil {
+            let model = SettingsModel(updatesAutomatically: updates.isAutomatic) { [weak self] in self?.updates.isAutomatic = $0 }
+            model.onChatTipChanged = { [weak self] in self?.windows.forEach { $0.model.refreshChatTip() } }
+            let controller = SettingsWindowController(model: model)
+            controller.onClosed = { [weak self] in
+                self?.settingsWindow = nil
+                self?.updatePresence()
+            }
+            settingsWindow = controller
+            updatePresence()
+        }
+        settingsWindow?.present()
+    }
+
     @objc func checkForUpdates(_ sender: Any?) { updates.check() }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -102,6 +119,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self?.updatePresence()
         }
         controller.showDialog = { [weak self] in self?.showDialog($0) }
+        controller.model.onChatTipHidden = { [weak self] in
+            self?.windows.forEach { $0.model.refreshChatTip() }
+            self?.settingsWindow?.model.refresh()
+        }
         controller.model.play = { [weak self] link, quality, title, onEvent in
             guard let self else { throw CancellationError() }
             return try self.startSession(link, quality: quality, title: title, onEvent: onEvent)
@@ -123,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// The Dock icon exists only while a window is open. Quits when there is nothing left to do.
     private func updatePresence() {
-        let policy: NSApplication.ActivationPolicy = windows.isEmpty && waitWindows.isEmpty ? .accessory : .regular
+        let policy: NSApplication.ActivationPolicy = hasWindow ? .regular : .accessory
         if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
         guard isIdle else { return }
         // Later: a window that is closing may be followed by a dialog or a new session.
@@ -132,7 +153,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private var isIdle: Bool { windows.isEmpty && waitWindows.isEmpty && dialogs.isEmpty && sessions.isEmpty && !updates.isBusy }
+    private var hasWindow: Bool { !windows.isEmpty || !waitWindows.isEmpty || settingsWindow != nil }
+
+    private var isIdle: Bool { !hasWindow && dialogs.isEmpty && sessions.isEmpty && !updates.isBusy }
 
     // MARK: Service
 
@@ -266,6 +289,7 @@ enum MainMenu {
         add(appName, [
             (tr("About \(appName)", "О приложении \(appName)"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
             (tr("Check for Updates…", "Проверить обновления…"), #selector(AppDelegate.checkForUpdates(_:)), ""),
+            (tr("Settings…", "Настройки…"), #selector(AppDelegate.openSettings(_:)), ","),
             (tr("Quit \(appName)", "Завершить \(appName)"), #selector(NSApplication.terminate(_:)), "q"),
         ])
         add(tr("File", "Файл"), [

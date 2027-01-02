@@ -20,6 +20,15 @@ final class Updates: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandardUs
     var canCheck: Bool { controller.updater.canCheckForUpdates }
     func check() { controller.checkForUpdates(nil) }
 
+    /// Checks and downloads in the background. Sparkle keeps the choice.
+    var isAutomatic: Bool {
+        get { controller.updater.automaticallyChecksForUpdates }
+        set {
+            controller.updater.automaticallyChecksForUpdates = newValue
+            controller.updater.automaticallyDownloadsUpdates = newValue
+        }
+    }
+
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         if updateCheck == .updates { isBusy = true }    // the user asked, so there will be an answer
     }
