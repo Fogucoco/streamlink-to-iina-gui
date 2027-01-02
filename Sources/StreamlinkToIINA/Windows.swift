@@ -9,8 +9,8 @@ final class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// Shows an error that must outlive the window.
     var showDialog: ((Failure) -> Void)?
 
-    init(typed: Bool) {
-        model = StreamModel(typed: typed)
+    init(typed: Bool, favorites: FavoritesModel) {
+        model = StreamModel(typed: typed, favorites: favorites)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = appName
@@ -22,6 +22,10 @@ final class StreamWindowController: NSWindowController, NSWindowDelegate {
         hosting.sizingOptions = [.preferredContentSize]
         window.contentViewController = hosting
 
+        model.onChoice = { [weak self] choice, completion in
+            guard let window = self?.window else { return }
+            choice.makeAlert().beginSheetModal(for: window) { completion(choice.answer($0)) }
+        }
         model.onStarted = { [weak window] in window?.close() }
         model.onFailure = { [weak self] failure in
             guard let self, let window = self.window else { return }
@@ -40,6 +44,7 @@ final class StreamWindowController: NSWindowController, NSWindowDelegate {
     func present(offset: Int) {
         guard let window else { return }
         model.refreshChatTip()
+        if model.phase == .input { model.favorites.show() }
         window.layoutIfNeeded()
         window.center()
         if offset > 0 {
@@ -56,6 +61,48 @@ final class StreamWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         model.cancel()
         onClosed?(self)
+    }
+}
+
+/// A question about a name that was found on both sites, or that one of them said nothing about.
+enum ChannelChoice {
+    case favorite(String, [ChannelInfo])
+    case favoriteBlindly(String, [ChannelInfo], silent: [ChannelInfo])
+
+    private var channels: [ChannelInfo] {
+        switch self {
+        case .favorite(_, let infos), .favoriteBlindly(_, let infos, _): return infos
+        }
+    }
+
+    /// One button per site, one for both, and "Cancel".
+    private var answers: [(title: String, infos: [ChannelInfo])] {
+        var answers = channels.map { ($0.channel.platform.name, [$0]) }
+        if channels.count > 1 { answers.append((tr("Both", "Оба"), channels)) }
+        return answers + [(tr("Cancel", "Отмена"), [])]
+    }
+
+    @MainActor func makeAlert() -> NSAlert {
+        let alert = NSAlert()
+        switch self {
+        case .favorite(let name, _):
+            alert.messageText = tr("“\(name)” is on Twitch and Kick", "«\(name)» есть и на Twitch, и на Kick")
+            alert.informativeText = tr("They may be different people. Which channel should become a favorite?",
+                                       "Это могут быть разные люди. Какой канал добавить в избранное?")
+        case .favoriteBlindly(let name, _, let silent):
+            let sites = silent.map(\.channel.platform.name).joined(separator: tr(" and ", " и "))
+            alert.messageText = tr("No answer from \(sites)", "Нет ответа от \(sites)")
+            alert.informativeText = tr("It is not clear where the channel “\(name)” is. Where should it be added from?",
+                                       "Непонятно, где находится канал «\(name)». Откуда его добавить?")
+        }
+        for answer in answers { alert.addButton(withTitle: answer.title) }
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
+        return alert
+    }
+
+    func answer(_ response: NSApplication.ModalResponse) -> [ChannelInfo] {
+        let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        return answers.indices.contains(index) ? answers[index].infos : []
     }
 }
 

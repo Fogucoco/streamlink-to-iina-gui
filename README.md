@@ -10,6 +10,7 @@ Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any oth
 
 ## Features
 
+- Shows your favorite Twitch and Kick channels: who is live, for how long, what they play and how many people watch. One click starts the stream.
 - Remembers the quality you picked last, or always starts with the one you set.
 - **Play Best Now** starts the best quality without waiting for the list.
 - Reconnects live Twitch and Kick channels after a dropped connection, in the same window.
@@ -55,7 +56,17 @@ Best with [iina-stream-chat](https://github.com/Fogucoco/iina-stream-chat), whic
 
 **From the browser:** in the menu bar, click **Safari > Services > Streamlink to IINA** (if you use another browser, its name is there instead of Safari). The first time, macOS asks whether the app may control the browser. It needs this to read the address of the tab.
 
-**By hand:** open the app and paste a link.
+**From your favorites:** open the app and click a live channel. It starts in your default quality, without the list of qualities.
+
+**By hand:** open the app, click **+** and paste a link.
+
+### Favorites
+
+To add a channel, click **+**, type its name or paste its link, and click **Add to Favorites**. The app looks for a name on both Twitch and Kick, and asks if it finds it on both. The star in the stream window adds the channel too.
+
+To remove a channel, point at it and click the star.
+
+While the list is open, the app asks Twitch and Kick about these channels once a minute, without a login. It uses the same interfaces as their websites. They are not official, so the status may stop working one day. Starting a stream doesn't depend on them.
 
 If the service is missing from the menu, turn it on in **System Settings > Keyboard > Keyboard Shortcuts > Services > General**. You can give it a shortcut in the same place.
 
