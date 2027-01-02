@@ -24,6 +24,34 @@ final class QualityTests: XCTestCase {
         XCTAssertEqual(pick("720p30", "1080p60", "720p", "480p"), "720p")
     }
 
+    func testMissingQuality() {
+        func pick(_ otherwise: MissingQuality, _ names: String...) -> String? {
+            Qualities.preselected(from: Qualities.sorted(names), last: "720p60", otherwise: otherwise)?.name
+        }
+        XCTAssertEqual(pick(.lower, "1080p60", "900p60", "480p", "360p"), "480p")
+        XCTAssertEqual(pick(.higher, "1080p60", "900p60", "480p", "360p"), "900p60")
+        XCTAssertEqual(pick(.higher, "480p", "360p"), "480p", "all are lower: the highest")
+        XCTAssertEqual(pick(.best, "1080p60", "480p"), "1080p60")
+        XCTAssertEqual(pick(.best, "1080p60", "720p60"), "720p60")
+    }
+
+    func testRequests() {
+        func check(_ name: String, _ otherwise: MissingQuality, _ streams: String, _ excluded: String? = nil,
+                   line: UInt = #line) {
+            let request = QualityRequest(name, otherwise: otherwise)
+            XCTAssertEqual(request.streams, streams, line: line)
+            XCTAssertEqual(request.options, excluded.map { ["--stream-sorting-excludes", $0] } ?? [], line: line)
+        }
+        check("1080p60", .lower, "1080p60,best,worst-unfiltered", ">1080p60")
+        check("480p", .lower, "480p,best,worst-unfiltered", ">480p30")     // 480p30 is the same quality
+        check("480p30", .higher, "480p30,worst,best-unfiltered", "<480p")
+        check("720p60", .best, "720p60,best")
+        check("720p60", .ask, "720p60")
+        check("audio_only", .lower, "audio_only,best")
+        check("best", .higher, "best")
+        XCTAssertEqual(QualityRequest("best", otherwise: .lower), .best)
+    }
+
     func testPreselectionWithoutHeights() {
         XCTAssertEqual(pick("audio_only", "720p", "audio_only"), "audio_only")
         XCTAssertEqual(pick("audio_only", "720p", "480p"), "720p")
@@ -72,6 +100,15 @@ final class SettingsTests: XCTestCase {
         settings.fixedQuality = "audio_only"
         XCTAssertEqual(pick("1080p60", "audio_only"), "audio_only")
         XCTAssertEqual(pick("1080p60", "480p"), "1080p60")
+    }
+
+    func testRequestFollowsTheSettings() {
+        XCTAssertEqual(settings.request, .best, "nothing was picked yet")
+        settings.picked("480p", preselected: "1080p60")
+        XCTAssertEqual(settings.request, QualityRequest("480p", otherwise: .lower))
+        settings.fixedQuality = "1440p60"
+        settings.missingQuality = .ask
+        XCTAssertEqual(settings.request, QualityRequest("1440p60"))
     }
 
     func testUnknownStoredQualityIsIgnored() {
@@ -451,7 +488,7 @@ final class ProcessTests: FolderTestCase {
             let done = expectation(description: "finished")
             var events: [PlayerSession.Event] = []
             let session = try PlayerSession(
-                link: StreamLink("https://kick.com/a")!, quality: "best", title: "t",
+                link: StreamLink("https://kick.com/a")!, quality: QualityRequest("720p60", otherwise: .lower), title: "t",
                 tools: Tools(streamlink: "s", ffmpeg: "f", python: "/bin/sh", iinaCLI: "i"), script: script,
                 files: LogStore(folder: folder).newSession()) {
                     events.append($0)

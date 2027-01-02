@@ -7,12 +7,18 @@ public struct Preferences {
     public init(_ defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     /// The qualities offered as a fixed default, from best to worst.
-    public static let qualities = ["best", "1080p60", "1080p", "720p60", "720p", "480p", "360p", "160p", "audio_only"]
+    public static let qualities = ["best", "2160p60", "2160p", "1440p60", "1440p", "1080p60", "1080p", "720p60", "720p", "480p", "360p", "160p",
+                                   "audio_only"]
 
     /// nil: the quality picked last.
     public var fixedQuality: String? {
         get { defaults.string(forKey: "defaultQuality").flatMap { Self.qualities.contains($0) ? $0 : nil } }
         nonmutating set { defaults.set(newValue, forKey: "defaultQuality") }
+    }
+
+    public var missingQuality: MissingQuality {
+        get { defaults.string(forKey: "missingQuality").flatMap(MissingQuality.init) ?? .lower }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "missingQuality") }
     }
 
     /// The quality picked last, if it was not the preselected one.
@@ -24,13 +30,13 @@ public struct Preferences {
         nonmutating set { defaults.set(newValue, forKey: "showsChatTip") }
     }
 
-    /// Whether the best quality will be preselected, whatever the stream offers.
-    public var prefersBest: Bool { [nil, "best"].contains(fixedQuality ?? lastQuality) }
+    /// What to start a stream with.
+    public var request: QualityRequest { QualityRequest(fixedQuality ?? lastQuality ?? "best", otherwise: missingQuality) }
 
     /// The quality to preselect in `available`, which must be sorted from best to worst.
     public func preselected(from available: [Quality]) -> Quality? {
         let wanted = fixedQuality ?? lastQuality
-        return Qualities.preselected(from: available, last: wanted == "best" ? nil : wanted)
+        return Qualities.preselected(from: available, last: wanted == "best" ? nil : wanted, otherwise: missingQuality)
     }
 
     /// Remembers a quality that was picked by hand. With a fixed quality, it counts for that stream only.

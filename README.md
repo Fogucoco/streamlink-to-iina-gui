@@ -4,15 +4,14 @@
 
 Watch Twitch and Kick streams in [IINA](https://iina.io) on macOS. Streamlink to IINA is a small native GUI for [streamlink](https://streamlink.github.io): it takes the page open in your browser and plays it in IINA instead of the web player.
 
-Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any other page streamlink supports. Pick a quality, press **Play**, and the stream opens in IINA.
+Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any other page streamlink supports, and the stream opens in IINA.
 
 <img src="docs/images/choose-quality.png" alt="Choosing the quality of a Twitch stream before it opens in IINA" width="400">
 
 ## Features
 
 - Shows your favorite Twitch and Kick channels: who is live, for how long, what they play and how many people watch. One click starts the stream.
-- Remembers the quality you picked last, or always starts with the one you set.
-- **Play Best Now** starts the best quality without waiting for the list.
+- Starts at once in the quality you picked last, or always in the one you set, up to 4K. **Choose Quality…** shows what the stream offers.
 - Reconnects live Twitch and Kick channels after a dropped connection, in the same window.
 - Says when a live stream has ended, and can wait for it to come back.
 - Plays several streams at once, each in its own window.
@@ -30,7 +29,7 @@ Choose **Services > Streamlink to IINA** on a Twitch or Kick channel, or any oth
 2. Download the zip from the [latest release](https://github.com/Fogucoco/streamlink-to-iina-gui/releases/latest), unpack it and move the app to Applications.
 3. Open the app. macOS blocks it the first time: go to **System Settings > Privacy & Security** and click **Open Anyway**.
 4. Open a Twitch or Kick channel in your browser. In the menu bar, click **Safari > Services > Streamlink to IINA** (if you use another browser, its name is there instead of Safari). When macOS asks, allow access to the browser.
-5. Pick a quality and press **Play**.
+5. The stream opens in IINA. To pick another quality, click **Choose Quality…** while it is loading.
 
 Best with [iina-stream-chat](https://github.com/Fogucoco/iina-stream-chat), which shows Twitch and Kick chat in IINA's sidebar.
 
@@ -56,9 +55,17 @@ Best with [iina-stream-chat](https://github.com/Fogucoco/iina-stream-chat), whic
 
 **From the browser:** in the menu bar, click **Safari > Services > Streamlink to IINA** (if you use another browser, its name is there instead of Safari). The first time, macOS asks whether the app may control the browser. It needs this to read the address of the tab.
 
-**From your favorites:** open the app and click a live channel. It starts in your default quality, without the list of qualities.
+**From your favorites:** open the app and click a live channel.
 
 **By hand:** open the app, click **+** and paste a link or type the name of a Twitch or Kick channel. The app opens the site where the channel is live, and asks if it is live on both.
+
+### Quality
+
+The stream starts in your default quality (see [Settings](#settings)), without loading the list of qualities first. While it is loading:
+
+- **Choose Quality…** shows all qualities of the stream.
+- **Play Best Now** starts the best one.
+- **Cancel** goes back to the favorites. If you started from the browser, it closes the window.
 
 ### Favorites
 
@@ -78,7 +85,8 @@ After playback starts, the app has no window and no icon. It quits by itself whe
 
 Choose **Streamlink to IINA > Settings…** (⌘,) while a window of the app is open.
 
-- **Default quality:** **Automatic** preselects the quality you picked last. With a fixed quality, picking another one counts for that stream only. If a stream doesn't have the fixed quality, the next lower one is preselected. **Play Best Now** always plays the best one.
+- **Default quality:** **Automatic** is the quality you picked last, or the best one if you haven't picked any. With a fixed quality, picking another one counts for that stream only.
+- **If not available:** what to do if a stream doesn't have that quality: play the next lower, the next higher or the best one, or show the list.
 - **Recommend the chat plugin:** the "Chat beside the video" message in the stream window. It is never shown while the plugin is installed.
 - **Update automatically:** see [Updates](#updates).
 

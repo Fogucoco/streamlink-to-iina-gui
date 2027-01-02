@@ -177,14 +177,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     // MARK: Playback
 
-    private func startSession(_ link: StreamLink, quality: String, title: String,
+    private func startSession(_ link: StreamLink, quality: QualityRequest, title: String,
                               onEvent: @escaping (PlayerSession.Event) -> Bool) throws -> PlayerSession {
         let tools = try ToolFinder().all().get()
         guard let script = Bundle.main.path(forResource: "safari-to-iina-player", ofType: nil) else {
             throw Failure.unexpected(tr("The app is damaged. Install it again.", "Приложение повреждено. Установите его заново."))
         }
         let files = LogStore.shared.newSession(active: Set(sessions.keys))
-        LogStore.shared.write("session \(files.id): \(quality), live: \(link.isLive)")
+        LogStore.shared.write("session \(files.id): \(quality.streams), live: \(link.isLive)")
         let session = try PlayerSession(link: link, quality: quality, title: title, tools: tools,
                                         script: script, files: files) { [weak self] event in
             MainActor.assumeIsolated {

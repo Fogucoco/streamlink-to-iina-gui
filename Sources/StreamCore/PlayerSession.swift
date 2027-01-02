@@ -31,7 +31,7 @@ public final class PlayerSession {
     private var cancelled = false
     private let onEvent: (Event) -> Void
 
-    public init(link: StreamLink, quality: String, title: String, tools: Tools, script: String,
+    public init(link: StreamLink, quality: QualityRequest, title: String, tools: Tools, script: String,
                 files: LogStore.SessionFiles, onEvent: @escaping (Event) -> Void) throws {
         self.files = files
         self.onEvent = onEvent
@@ -40,7 +40,8 @@ public final class PlayerSession {
                          "--mpv-log=\(files.mpv)", "--chat-url=\(link.chatURL)", "--title=\(title)"]
         if let geometry = IINASettings.windowGeometry() { arguments.append("--geometry=\(geometry)") }
         if link.isLive { arguments.append("--live") }
-        arguments += [link.playbackURL, quality]
+        arguments += [link.playbackURL, quality.streams]
+        if !quality.options.isEmpty { arguments += ["--"] + quality.options }
         process = try ChildProcess(tools.python, arguments, errorFile: files.player, hasInput: true,
                                    onLine: { [weak self] in self?.handle($0) },
                                    onExit: { [self] in finish(status: $0.status) })
