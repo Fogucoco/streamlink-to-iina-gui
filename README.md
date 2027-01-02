@@ -138,7 +138,7 @@ You need Xcode.
 
 ## Contributing
 
-This app is entirely vibe-coded: all of its code was written by AI. Contributions are welcome. There are no special rules for them, so please follow common best practices.
+This app is entirely vibe-coded: all of its code was written by AI. Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems [in private](SECURITY.md). What changed in each version is in the [changelog](CHANGELOG.md).
 
 ## License
 
