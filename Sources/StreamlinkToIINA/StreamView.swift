@@ -9,7 +9,7 @@ struct StreamView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             content
-            if model.showsChatTip { ChatTip(isExpanded: $model.chatTipExpanded) }
+            if model.showsChatTip { ChatTip(isExpanded: $model.chatTipExpanded, hide: model.hideChatTip) }
             HStack {
                 if model.phase == .lookingUp {
                     Button(tr("Play Best Now", "Сразу в лучшем"), action: model.skip)
@@ -91,13 +91,20 @@ struct StreamView: View {
     }
 }
 
-private extension Quality {
-    var label: String { name == "audio_only" ? tr("Audio only", "Только звук") : name }
+extension Quality {
+    var label: String {
+        switch name {
+        case "audio_only": return tr("Audio only", "Только звук")
+        case "best": return tr("Best", "Лучшее")
+        default: return name
+        }
+    }
 }
 
 /// A quiet recommendation of iina-stream-chat, shown while the plugin is not installed.
 private struct ChatTip: View {
     @Binding var isExpanded: Bool
+    let hide: () -> Void
 
     var body: some View {
         DisclosureGroup(isExpanded: $isExpanded) {
@@ -110,6 +117,9 @@ private struct ChatTip: View {
                 HStack {
                     Button(tr("Download", "Скачать")) { NSWorkspace.shared.open(ChatPlugin.download) }
                     Button(tr("Open on GitHub", "Открыть на GitHub")) { NSWorkspace.shared.open(ChatPlugin.page) }
+                    Spacer()
+                    Button(tr("Don’t Show Again", "Не показывать"), action: hide)
+                        .help(tr("You can turn it on again in Settings", "Включить снова можно в настройках"))
                 }
             }
             .font(.callout)

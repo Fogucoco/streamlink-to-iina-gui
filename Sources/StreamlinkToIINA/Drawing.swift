@@ -65,6 +65,15 @@ enum Drawing {
                 setUp(model)
                 try save(StreamView(model: model, close: {}), to: "\(folder)/\(name)-\(language).png")
             }
+            for (name, quality) in [("settings", nil), ("settings-fixed", "720p60")] as [(String, String?)] {
+                // Its own storage, so that the user's settings stay as they are.
+                let suite = "app.streamlink-to-iina.pictures"
+                defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+                let settings = Preferences(UserDefaults(suiteName: suite)!)
+                settings.fixedQuality = quality
+                try save(SettingsView(model: SettingsModel(settings: settings, updatesAutomatically: true, setUpdates: { _ in })),
+                         to: "\(folder)/\(name)-\(language).png")
+            }
             for (name, trouble) in [
                 ("trouble-nodata", .noData), ("trouble-connecting", .connecting(attempt: 3, total: 8)),
                 ("trouble-retry", .retry(attempt: 4, total: 8, seconds: 10)),

@@ -32,6 +32,60 @@ final class QualityTests: XCTestCase {
     }
 }
 
+final class SettingsTests: XCTestCase {
+    private var settings: Preferences!
+    private let suite = "s2i-settings-test"
+
+    override func setUp() {
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+        settings = Preferences(UserDefaults(suiteName: suite)!)
+    }
+    override func tearDown() { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+    private func pick(_ names: String...) -> String? { settings.preselected(from: Qualities.sorted(names))?.name }
+
+    func testAutomaticRemembersTheLastChoice() {
+        XCTAssertNil(settings.fixedQuality)
+        XCTAssertEqual(pick("1080p60", "720p60", "480p"), "1080p60")
+        settings.picked("480p", preselected: "1080p60")
+        XCTAssertEqual(pick("1080p60", "720p60", "480p"), "480p")
+        settings.picked("360p", preselected: "360p")
+        XCTAssertEqual(pick("1080p60", "480p", "360p"), "480p", "a preselected quality is not a choice")
+    }
+
+    func testFixedQuality() {
+        settings.picked("480p", preselected: nil)
+        settings.fixedQuality = "720p60"
+        XCTAssertEqual(pick("1080p60", "720p60", "480p"), "720p60")
+        XCTAssertEqual(pick("1080p60", "720p", "480p"), "720p")
+        XCTAssertEqual(pick("1080p60", "900p"), "900p", "all are higher: the lowest")
+        settings.picked("1080p60", preselected: "720p60")
+        XCTAssertEqual(pick("1080p60", "720p60", "480p"), "720p60", "another choice counts for one stream only")
+        settings.fixedQuality = nil
+        XCTAssertEqual(pick("1080p60", "720p60", "480p"), "480p", "the last choice is still there")
+    }
+
+    func testFixedBestAndAudio() {
+        settings.picked("480p", preselected: nil)
+        settings.fixedQuality = "best"
+        XCTAssertEqual(pick("1080p60", "480p"), "1080p60")
+        settings.fixedQuality = "audio_only"
+        XCTAssertEqual(pick("1080p60", "audio_only"), "audio_only")
+        XCTAssertEqual(pick("1080p60", "480p"), "1080p60")
+    }
+
+    func testUnknownStoredQualityIsIgnored() {
+        UserDefaults(suiteName: suite)!.set("9000p", forKey: "defaultQuality")
+        XCTAssertNil(settings.fixedQuality)
+    }
+
+    func testChatTip() {
+        XCTAssertTrue(settings.showsChatTip)
+        settings.showsChatTip = false
+        XCTAssertFalse(settings.showsChatTip)
+    }
+}
+
 final class LinkTests: XCTestCase {
     func testChannels() {
         let clean = [

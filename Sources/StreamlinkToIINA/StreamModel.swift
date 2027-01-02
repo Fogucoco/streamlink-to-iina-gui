@@ -30,6 +30,7 @@ final class StreamModel: ObservableObject {
     private(set) var isTyped: Bool
     var onFailure: ((Failure) -> Void)?
     var onStarted: (() -> Void)?
+    var onChatTipHidden: (() -> Void)?
     /// Starts a session and keeps it after the window is gone. `onEvent` tells whether the window dealt with the event.
     var play: ((StreamLink, _ quality: String, _ title: String, _ onEvent: @escaping (PlayerSession.Event) -> Bool) throws -> PlayerSession)?
 
@@ -39,14 +40,20 @@ final class StreamModel: ObservableObject {
     private var session: PlayerSession?
     /// Replies that belong to an older attempt are ignored.
     private var attempt = 0
-    private static let lastQualityKey = "lastQuality"
+    private let settings = Preferences()
 
     init(typed: Bool) {
         isTyped = typed
         phase = typed ? .input : .readingTab
     }
 
-    func refreshChatTip() { showsChatTip = !ChatPlugin.isInstalled() }
+    func refreshChatTip() { showsChatTip = settings.showsChatTip && !ChatPlugin.isInstalled() }
+
+    /// The same switch as in the Settings window.
+    func hideChatTip() {
+        settings.showsChatTip = false
+        onChatTipHidden?()
+    }
 
     // MARK: Steps
 
@@ -110,8 +117,7 @@ final class StreamModel: ObservableObject {
     private func show(_ info: StreamInfo) {
         if let title = info.title { self.title = title }
         qualities = info.qualities
-        preselected = Qualities.preselected(from: info.qualities,
-                                            last: UserDefaults.standard.string(forKey: Self.lastQualityKey))?.name
+        preselected = settings.preselected(from: info.qualities)?.name
         selection = preselected
         phase = .choosing
         LogStore.shared.write("qualities: \(qualities.map(\.name).joined(separator: ", ")); preselected \(preselected ?? "-")")
@@ -119,8 +125,7 @@ final class StreamModel: ObservableObject {
 
     func playSelection() {
         guard phase == .choosing, let selection else { return }
-        // Only a choice made by hand counts. Otherwise one stream with low qualities would replace it.
-        if selection != preselected { UserDefaults.standard.set(selection, forKey: Self.lastQualityKey) }
+        settings.picked(selection, preselected: preselected)
         start(quality: selection)
     }
 
