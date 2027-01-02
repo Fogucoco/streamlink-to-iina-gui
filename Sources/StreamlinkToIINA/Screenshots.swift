@@ -26,12 +26,15 @@ extension Drawing {
         ]
         let infos = try samples.compactMap { platform, name, emoji, color, live -> ChannelInfo? in
             let file = pictures.appendingPathComponent("\(name).png")
-            try png(pixels: 160) { size in
+            let picture = try png(pixels: 160) { size in
                 NSGradient(starting: color.blended(withFraction: 0.55, of: .white)!, ending: color)!
                     .draw(in: NSRect(x: 0, y: 0, width: size, height: size), angle: -60)
                 let text = NSAttributedString(string: emoji, attributes: [.font: NSFont.systemFont(ofSize: size * 0.56)])
                 text.draw(at: NSPoint(x: (size - text.size().width) / 2, y: (size - text.size().height) / 2))
-            }.write(to: file)
+            }
+            // Drawing a window into a file leaves out the filter that takes the color from offline channels.
+            let gray = NSBitmapImageRep(data: picture)?.converting(to: .genericGray, renderingIntent: .default)?.representation(using: .png, properties: [:])
+            try (live == nil ? gray ?? picture : picture).write(to: file)
             return Channel(platform, name).map { ChannelInfo(channel: $0, name: name, avatar: file, status: live.map { .live($0) } ?? .offline) }
         }
         let storage = UserDefaults(suiteName: suite)!
