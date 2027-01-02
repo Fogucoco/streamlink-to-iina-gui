@@ -8,6 +8,12 @@ private func live(_ viewers: Int?) -> ChannelInfo.Status { .live(.init(viewers: 
 final class TwitchAPITests: XCTestCase {
     private func parse(_ json: String, _ names: String...) -> [ChannelInfo] { TwitchAPI.parse(Data(json.utf8), names.map(twitch)) }
 
+    func testErrorIsNotOffline() {
+        let user = #"{"user": {"displayName": "One"}, "userResultByLogin": {"__typename": "User", "stream": null}}"#
+        XCTAssertEqual(parse(#"[{"errors": [{"message": "service timeout"}], "data": \#(user)}]"#, "one").map(\.status), [.unknown])
+        XCTAssertEqual(parse(#"[{"errors": [], "data": \#(user)}]"#, "one").map(\.status), [.offline])
+    }
+
     func testStatuses() {
         let infos = parse(#"""
         [{"data": {"user": {"displayName": "One", "profileImageURL": "https://a.b/1.png"}, "userResultByLogin": {"__typename": "User",

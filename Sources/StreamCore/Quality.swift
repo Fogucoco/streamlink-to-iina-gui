@@ -71,9 +71,12 @@ public enum Qualities {
     }
 
     /// The quality to preselect in `available`, which must be sorted from best to worst.
-    public static func preselected(from available: [Quality], last: String?, otherwise: MissingQuality = .lower) -> Quality? {
+    /// `isExact`: "720p" was picked from a list and is better than 720p60. In the settings it means any frame rate.
+    public static func preselected(from available: [Quality], last: String?, otherwise: MissingQuality = .lower,
+                                   isExact: Bool = false) -> Quality? {
         guard let last else { return available.first }
         let wanted = Quality(last)
+        if isExact, let same = available.first(where: { $0.isSame(as: wanted) }) { return same }
         if let same = available.first(where: { $0.satisfies(wanted) }) { return same }
         let video = available.filter(\.isVideoWithHeight)
         guard wanted.isVideoWithHeight, !video.isEmpty else { return available.first }
@@ -122,10 +125,12 @@ public struct QualityRequest: Equatable {
             (streams, options) = (names, [])
         case .lower where quality.isVideoWithHeight:
             // Without the higher ones, "best" is the next lower one. If nothing is left, streamlink has only the
-            // "unfiltered" names.
-            (streams, options) = ("\(names),best,worst-unfiltered", ["--stream-sorting-excludes", ">\(name)60"])
+            // "unfiltered" names. Its plugin for YouTube sorts names with a frame rate separately, and a limit
+            // counts only for names of its own kind, so there are two. In the second one, 1 is the lowest frame
+            // rate: other plugins add it to the height, and 480p60 would let 540p through.
+            (streams, options) = ("\(names),best,worst-unfiltered", ["--stream-sorting-excludes", ">\(name),>\(name)1"])
         case .higher where quality.isVideoWithHeight:
-            (streams, options) = ("\(names),worst,best-unfiltered", ["--stream-sorting-excludes", "<\(name)"])
+            (streams, options) = ("\(names),worst,best-unfiltered", ["--stream-sorting-excludes", "<\(name),<\(name)1"])
         default:
             (streams, options) = ("\(names),best", [])
         }

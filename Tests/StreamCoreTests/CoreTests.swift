@@ -58,6 +58,52 @@ final class QualityTests: XCTestCase {
         XCTAssertEqual(["160p30", "160p", "720p60", "audio_only"].map { Quality($0).shortName }, ["160p", "160p", "720p60", "audio_only"])
     }
 
+    /// Weighs qualities as streamlink does: most plugins add the frame rate to the height, the one for YouTube
+    /// puts names with a frame rate into a group of their own.
+    private func replacement(_ name: String, _ otherwise: MissingQuality, in streams: [String], isYouTube: Bool) -> String? {
+        func weight(_ name: String) -> (Int, String) {
+            let match = name.wholeMatch(of: #/(\d+)p(\d+)?/#)!
+            let height = Int(match.1)!
+            guard let fps = match.2.flatMap({ Int($0) }) else { return (height, "pixels") }
+            return isYouTube ? (height + 1, "fps") : (height + fps, "pixels")
+        }
+        let request = QualityRequest(name, otherwise: otherwise), limits = request.options[1].split(separator: ",")
+        let sorted = streams.sorted { weight($0) < weight($1) }
+        let left = sorted.filter { stream in
+            !limits.contains { limit in
+                let (value, group) = weight(String(limit.dropFirst()))
+                let (own, ownGroup) = weight(stream)
+                return group == ownGroup && (limit.hasPrefix(">") ? own > value : own < value)
+            }
+        }
+        for name in request.streams.split(separator: ",").map(String.init) {
+            switch name {
+            case "best": if let last = left.last { return last }
+            case "worst": if let first = left.first { return first }
+            case "best-unfiltered": return sorted.last
+            case "worst-unfiltered": return sorted.first
+            default: if streams.contains(name) { return name }
+            }
+        }
+        return nil
+    }
+
+    func testReplacementsInStreamlink() {
+        let odd = ["1080p", "720p", "540p", "360p"]
+        XCTAssertEqual(replacement("480p", .lower, in: odd, isYouTube: false), "360p")
+        XCTAssertEqual(replacement("480p", .higher, in: odd, isYouTube: false), "540p")
+        XCTAssertEqual(replacement("720p", .lower, in: ["1080p60", "480p30", "160p30"], isYouTube: false), "480p30")
+        XCTAssertEqual(replacement("720p", .higher, in: ["1440p60", "1080p60", "480p30"], isYouTube: false), "1080p60")
+        XCTAssertEqual(replacement("160p", .lower, in: ["1080p60", "480p30"], isYouTube: false), "480p30", "nothing is lower")
+        XCTAssertEqual(replacement("2160p", .higher, in: ["1080p60", "480p30"], isYouTube: false), "1080p60", "nothing is higher")
+        let slow = ["144p", "240p", "360p", "480p", "720p", "1080p"], fast = ["480p", "720p60", "1080p60", "1440p60"]
+        XCTAssertEqual(replacement("160p", .lower, in: slow, isYouTube: true), "144p")
+        XCTAssertEqual(replacement("160p", .lower, in: ["144p"] + fast, isYouTube: true), "144p")
+        XCTAssertEqual(replacement("2160p", .higher, in: fast, isYouTube: true), "1440p60")
+        XCTAssertEqual(replacement("720p", .lower, in: fast, isYouTube: true), "720p60")
+        XCTAssertEqual(replacement("360p", .higher, in: ["144p", "720p60", "1080p60"], isYouTube: true), "720p60")
+    }
+
     func testRequests() {
         func check(_ name: String, _ otherwise: MissingQuality, _ streams: String, _ excluded: String? = nil,
                    line: UInt = #line) {
@@ -66,8 +112,8 @@ final class QualityTests: XCTestCase {
             XCTAssertEqual(request.options, excluded.map { ["--stream-sorting-excludes", $0] } ?? [], line: line)
         }
         let names = "720p60,720p50,720p48,720p,720p30,720p25,720p24"
-        check("720p", .lower, names + ",best,worst-unfiltered", ">720p60")
-        check("720p", .higher, names + ",worst,best-unfiltered", "<720p")
+        check("720p", .lower, names + ",best,worst-unfiltered", ">720p,>720p1")
+        check("720p", .higher, names + ",worst,best-unfiltered", "<720p,<720p1")
         check("720p", .best, names + ",best")
         check("720p", .ask, names)
         check("audio_only", .lower, "audio_only,best")
@@ -94,6 +140,15 @@ final class SettingsTests: XCTestCase {
     override func tearDown() { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
     private func pick(_ names: String...) -> String? { settings.preselected(from: Qualities.sorted(names))?.name }
+
+    func testPickedFrameRateIsRemembered() {
+        settings.picked("720p", preselected: "1080p60")
+        XCTAssertEqual(pick("1080p60", "720p60", "720p", "480p"), "720p")
+        XCTAssertEqual(pick("1080p60", "720p60", "720p30", "480p"), "720p30", "the same quality under its other name")
+        XCTAssertEqual(pick("1080p60", "720p60", "480p"), "720p60")
+        settings.fixedQuality = "720p"
+        XCTAssertEqual(pick("1080p60", "720p60", "720p", "480p"), "720p60", "the settings mean any frame rate")
+    }
 
     func testManualRemembersTheLastChoice() {
         XCTAssertNil(settings.fixedQuality)

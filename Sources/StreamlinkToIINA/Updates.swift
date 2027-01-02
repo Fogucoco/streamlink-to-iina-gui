@@ -94,14 +94,15 @@ final class Updates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         window?.present()
     }
 
-    private func decide(_ answer: Answer, isLoaded: Bool, _ reply: (SPUUserUpdateChoice) -> Void) {
+    private func decide(_ answer: Answer, isLoaded: Bool, _ reply: @escaping (SPUUserUpdateChoice) -> Void) {
         guard self.answer == nil else { return }
         LogStore.shared.write("update: answer \(answer.rawValue)")
         self.answer = answer
         switch answer {
         case .now:
             window?.model.progress = 0
-            reply(.install)
+            // An update that was loaded for "On Quit" is installed at once, without showReady(toInstallAndRelaunch:).
+            if isLoaded { beforeRelaunch { reply(.install) } } else { reply(.install) }
         case .quit where isLoaded:      // it is installed on quit anyway
             reply(.dismiss)
             finish()
@@ -154,7 +155,19 @@ final class Updates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
     func showDownloadDidStartExtractingUpdate() { window?.model.progress = 1 }
     func showExtractionReceivedProgress(_ progress: Double) {}
-    func showInstallingUpdate(withApplicationTerminated terminated: Bool, retryTerminatingApplication: @escaping () -> Void) {}
+    func showInstallingUpdate(withApplicationTerminated terminated: Bool, retryTerminatingApplication: @escaping () -> Void) {
+        if !terminated, answer == .now { quitAgain(attempts: 10, retryTerminatingApplication) }
+    }
+
+    /// The app refuses to quit while a session is still stopping. Sparkle asks only once.
+    private func quitAgain(attempts: Int, _ quit: @escaping () -> Void) {
+        guard attempts > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.answer == .now else { return }
+            quit()
+            self.quitAgain(attempts: attempts - 1, quit)
+        }
+    }
     func showUpdateInstalledAndRelaunched(_ relaunched: Bool, acknowledgement: @escaping () -> Void) { acknowledgement() }
 
     // MARK: A check that the user asked for

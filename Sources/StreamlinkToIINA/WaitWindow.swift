@@ -122,7 +122,11 @@ struct WaitView: View {
         WindowBody {
             CaptionView(caption: model.caption)
             Card {
-                StepRow(state: state, text: status, detail: detail)
+                if case .broken(let failure) = model.phase {
+                    BrokenRow(failure: failure)
+                } else {
+                    StepRow(state: state, text: status, detail: detail)
+                }
                 if isWaiting { CardBar(parts: [model.progress]) }
             }
             HStack {
@@ -174,6 +178,25 @@ struct WaitView: View {
         case .gaveUp: return tr("You can wait for another 15 minutes", "Можно подождать ещё 15 минут")
         case .broken(let failure): return failure.message
         }
+    }
+}
+
+/// As high as its text needs, because it may hold a command to copy.
+private struct BrokenRow: View {
+    let failure: Failure
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 11) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 19)).foregroundStyle(.orange).frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(failure.title).fontWeight(.medium)
+                Text(failure.message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(12)
     }
 }
 

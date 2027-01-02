@@ -46,12 +46,14 @@ enum Handover {
         }
     }
 
-    /// Whether the process shows a normal window on the current Space. Needs no permission.
+    /// Whether the process shows a window on the current Space. Needs no permission. With "Always float on top"
+    /// in IINA, its window is above the normal layer, but still below menus and the Dock.
     static func hasWindow(_ pid: pid_t) -> Bool {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
         return windows.contains {
-            $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0
+            guard $0[kCGWindowOwnerPID as String] as? pid_t == pid, let layer = $0[kCGWindowLayer as String] as? Int else { return false }
+            return (NSWindow.Level.normal.rawValue...NSWindow.Level.floating.rawValue).contains(layer)
         }
     }
 

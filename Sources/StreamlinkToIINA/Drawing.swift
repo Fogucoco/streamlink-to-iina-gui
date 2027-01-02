@@ -143,6 +143,7 @@ enum Drawing {
                 ("wait-ended", .ended(.streamEnded), 0, false), ("wait-lost", .ended(.connectionLost), 0, false),
                 ("wait-checking", .checking, 0, false), ("wait-paused", .paused(.offline), 12, true),
                 ("wait-failed", .paused(.connectionFailed), 12, true), ("wait-limited", .paused(.rateLimited), 118, false), ("wait-gaveup", .gaveUp, 0, false),
+                ("wait-broken", .broken(.streamlinkMissing), 0, false),
             ] as [(String, WaitModel.Phase, Int, Bool)] {
                 let model = WaitModel(link: link, caption: caption, failure: .streamEnded)
                 model.preview(phase, secondsLeft: seconds, canTryNow: canTry)

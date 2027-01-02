@@ -36,7 +36,8 @@ public struct Preferences {
     /// The quality to preselect in `available`, which must be sorted from best to worst.
     public func preselected(from available: [Quality]) -> Quality? {
         let wanted = fixedQuality ?? lastQuality
-        return Qualities.preselected(from: available, last: wanted == "best" ? nil : wanted, otherwise: missingQuality)
+        return Qualities.preselected(from: available, last: wanted == "best" ? nil : wanted, otherwise: missingQuality,
+                                     isExact: fixedQuality == nil)
     }
 
     /// Everything here goes back to how it was after the installation.
