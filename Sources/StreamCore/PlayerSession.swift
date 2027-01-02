@@ -3,6 +3,8 @@ import Foundation
 /// One stream in one IINA window, run by the bundled Python script. Lives on the main queue.
 public final class PlayerSession {
     public enum Event: Equatable {
+        /// What streamlink has found and is going to play. Before `.ready`, and not if it finds nothing.
+        case quality(String)
         /// The stream is there and waits for `open`.
         case ready
         /// Data arrives and IINA is opening.
@@ -73,6 +75,8 @@ public final class PlayerSession {
               let event = message["event"] as? String else { return }
         let error = message["error"] as? String ?? ""
         switch event {
+        case "quality":
+            if let name = message["name"] as? String { onEvent(.quality(name)) }
         case "ready":
             onEvent(.ready)
         case "started":

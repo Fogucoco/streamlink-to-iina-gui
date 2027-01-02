@@ -28,6 +28,10 @@ final class StreamModel: ObservableObject {
     @Published private(set) var qualities: [Quality] = []
     /// What is being started.
     @Published private(set) var request = QualityRequest.best
+    /// What streamlink has found for `request`.
+    @Published private(set) var found: Quality?
+    /// The user picks a quality for every stream, so there is nothing to change while it starts.
+    @Published private(set) var isManual = false
     /// Data arrives and IINA is opening, so it is too late for another quality.
     @Published private(set) var isOpening = false
     @Published var selection: String?
@@ -181,8 +185,13 @@ final class StreamModel: ObservableObject {
         }
     }
 
+    /// The quality that was picked for this stream only.
+    var pickedQuality: String? { phase == .starting && request != settings.request ? request.name : nil }
+
     /// Starts a stream again after an update.
-    func open(_ link: StreamLink, title: String) { begin(link, title: title) }
+    func open(_ link: StreamLink, title: String, quality: String?) {
+        begin(link, title: title, request: quality.map { QualityRequest($0) })
+    }
 
     private func open(_ info: ChannelInfo) {
         guard let link = StreamLink(info.channel.url) else { return }
@@ -190,12 +199,13 @@ final class StreamModel: ObservableObject {
     }
 
     /// Starts the stream in the wanted quality. Getting the list first would take as long again.
-    private func begin(_ link: StreamLink, title: String?) {
+    private func begin(_ link: StreamLink, title: String?, request: QualityRequest? = nil) {
         self.link = link
+        isManual = settings.request == nil
         LogStore.shared.write("link: \(link.original)")
         if let title = title ?? link.channel.map(knownTitle) {
             self.title = title
-            start(settings.request)
+            if let request = request ?? settings.request { start(request) } else { lookUp() }
         } else {
             self.title = link.fallbackTitle
             lookUp(playsAtOnce: true)   // only the list comes with a title
@@ -234,9 +244,8 @@ final class StreamModel: ObservableObject {
                         case .failure(let failure): self.fail(failure)
                         case .success(let info):
                             self.show(info)
-                            let isMissing = !info.qualities.contains { $0.name == self.settings.request.name }
-                            if playsAtOnce, let name = self.selection,
-                               !(isMissing && self.settings.missingQuality == .ask && self.settings.request != .best) {
+                            guard playsAtOnce, let wanted = self.settings.request, let name = self.selection else { return }
+                            if wanted == .best || wanted.hasReplacement || info.qualities.contains(where: Quality(wanted.name).isSame) {
                                 self.start(QualityRequest(name))
                             }
                         }
@@ -272,11 +281,14 @@ final class StreamModel: ObservableObject {
         let isListed = phase == .choosing
         let current = nextAttempt()
         self.request = request
+        found = nil
         phase = .starting
         do {
             session = try play(link, request, title) { [weak self] event in
                 guard let self, self.attempt == current else { return false }
                 switch event {
+                case .quality(let name):
+                    self.found = Quality(name)
                 case .started:
                     self.session = nil      // from here on the window must not stop it
                     self.isOpening = true
@@ -341,8 +353,10 @@ final class StreamModel: ObservableObject {
 
     /// Fixed states for the screenshots of `--render-ui`.
     func preview(_ phase: Phase, title: String = "", qualities: [String] = [], tip: Bool = false, leaving: Bool = false,
-                 link: String? = nil, field: String? = nil, quality: String = "best") {
-        request = QualityRequest(quality)
+                 link: String? = nil, field: String? = nil, quality: String = "best", found: String? = nil, manual: Bool = false) {
+        request = QualityRequest(quality, otherwise: manual ? .ask : .lower)
+        self.found = found.map(Quality.init)
+        isManual = manual
         self.link = link.flatMap(StreamLink.init)
         text = field ?? ""
         isFieldOpen = field != nil

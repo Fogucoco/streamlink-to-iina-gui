@@ -63,7 +63,7 @@ Best with [IINA Stream Chat](https://github.com/Fogucoco/iina-stream-chat), whic
 
 ### Quality
 
-The stream starts in your default quality (see [Settings](#settings)), without loading the list of qualities first. While it is loading:
+After the installation, you pick from the list of qualities for every stream. To start streams at once instead, choose a default quality in the [settings](#settings). Then the app doesn't load the list first, and while a stream is loading:
 
 - **Choose Quality…** shows all qualities of the stream.
 - **Play Best Now** starts the best one.
@@ -87,8 +87,8 @@ After playback starts, the app has no window and no icon. It quits by itself whe
 
 Choose **Streamlink to IINA > Settings…** (⌘,) while a window of the app is open.
 
-- **Default quality:** **Automatic** is the quality you picked last, or the best one if you haven't picked any. With a fixed quality, picking another one counts for that stream only.
-- **If not available:** what to do if a stream doesn't have that quality: play the next lower, the next higher or the best one, or show the list.
+- **Default quality:** with **Manual**, the app shows the list of qualities for every stream, with your last choice selected. With any other setting, streams start at once in that quality, and picking another one counts for that stream only.
+- **If not available:** (not for **Manual** and **Best**) what to do if a stream doesn't have that quality: play the next lower, the next higher or the best one, or show the list.
 - **Recommend the IINA Stream Chat plugin:** the "Chat beside the video" line. It is never shown while the plugin is installed.
 - **Offer updates:** see [Updates](#updates).
 - **Reset Settings…** sets the quality and the recommendation back, and the order of the favorites if you want. Your favorite channels stay.

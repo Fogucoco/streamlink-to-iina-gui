@@ -78,6 +78,9 @@ enum Drawing {
                 ("choosing-channel", { $0.preview(.choosing, title: "other", qualities: qualities, link: "https://kick.com/other") }),
                 ("starting", { $0.preview(.starting, title: "some_channel") }),
                 ("starting-fixed", { $0.preview(.starting, title: longTitle, link: "https://www.twitch.tv/north_fox", quality: "1080p60") }),
+                ("starting-found", { $0.preview(.starting, title: "some_channel", quality: "160p", found: "160p30") }),
+                ("starting-other", { $0.preview(.starting, title: "some_channel", quality: "160p", found: "1080p60") }),
+                ("starting-manual", { $0.preview(.starting, title: "some_channel", quality: "480p30", manual: true) }),
             ] as [(String, (StreamModel) -> Void)] {
                 let model = StreamModel(typed: false, favorites: favorites)     // as from the Services menu
                 setUp(model)

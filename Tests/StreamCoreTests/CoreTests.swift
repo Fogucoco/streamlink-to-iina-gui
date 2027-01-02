@@ -35,6 +35,15 @@ final class QualityTests: XCTestCase {
         XCTAssertEqual(pick(.best, "1080p60", "720p60"), "720p60")
     }
 
+    func testTwoNamesOfOneQuality() {
+        XCTAssertEqual(Qualities.preselected(from: Qualities.sorted(["1080p60", "160p30"]), last: "160p", otherwise: .best)?.name, "160p30")
+        XCTAssertTrue(Quality("160p").isSame(as: Quality("160p30")))
+        XCTAssertTrue(Quality("160p30").isSame(as: Quality("160p")))
+        XCTAssertFalse(Quality("720p").isSame(as: Quality("720p60")))
+        XCTAssertFalse(Quality("audio_only").isSame(as: Quality("live")))
+        XCTAssertEqual(["160p30", "160p", "720p60", "audio_only"].map { Quality($0).shortName }, ["160p", "160p", "720p60", "audio_only"])
+    }
+
     func testRequests() {
         func check(_ name: String, _ otherwise: MissingQuality, _ streams: String, _ excluded: String? = nil,
                    line: UInt = #line) {
@@ -43,10 +52,11 @@ final class QualityTests: XCTestCase {
             XCTAssertEqual(request.options, excluded.map { ["--stream-sorting-excludes", $0] } ?? [], line: line)
         }
         check("1080p60", .lower, "1080p60,best,worst-unfiltered", ">1080p60")
-        check("480p", .lower, "480p,best,worst-unfiltered", ">480p30")     // 480p30 is the same quality
-        check("480p30", .higher, "480p30,worst,best-unfiltered", "<480p")
+        check("480p", .lower, "480p,480p30,best,worst-unfiltered", ">480p30")     // 480p30 is the same quality
+        check("480p30", .higher, "480p30,480p,worst,best-unfiltered", "<480p")
         check("720p60", .best, "720p60,best")
         check("720p60", .ask, "720p60")
+        check("160p", .ask, "160p,160p30")      // the settings say "160p", Twitch "160p30"
         check("audio_only", .lower, "audio_only,best")
         check("best", .higher, "best")
         XCTAssertEqual(QualityRequest("best", otherwise: .lower), .best)
@@ -72,7 +82,7 @@ final class SettingsTests: XCTestCase {
 
     private func pick(_ names: String...) -> String? { settings.preselected(from: Qualities.sorted(names))?.name }
 
-    func testAutomaticRemembersTheLastChoice() {
+    func testManualRemembersTheLastChoice() {
         XCTAssertNil(settings.fixedQuality)
         XCTAssertEqual(pick("1080p60", "720p60", "480p"), "1080p60")
         settings.picked("480p", preselected: "1080p60")
@@ -103,12 +113,14 @@ final class SettingsTests: XCTestCase {
     }
 
     func testRequestFollowsTheSettings() {
-        XCTAssertEqual(settings.request, .best, "nothing was picked yet")
         settings.picked("480p", preselected: "1080p60")
+        XCTAssertNil(settings.request, "manual: the list comes first")
+        settings.fixedQuality = "480p"
         XCTAssertEqual(settings.request, QualityRequest("480p", otherwise: .lower))
         settings.fixedQuality = "1440p60"
         settings.missingQuality = .ask
-        XCTAssertEqual(settings.request, QualityRequest("1440p60"))
+        XCTAssertEqual(settings.request, QualityRequest("1440p60", otherwise: .ask))
+        XCTAssertEqual(settings.request?.hasReplacement, false)
     }
 
     func testUnknownStoredQualityIsIgnored() {
@@ -538,8 +550,8 @@ final class ProcessTests: FolderTestCase {
         // /bin/sh -I is ignoreeof, so a shell script can stand in for the Python one.
         XCTAssertEqual(try run(#"echo '{"event":"failed","source":"stream","error":"error: No playable streams found on x"}'"#),
                        [.failed(.offline), .finished])
-        XCTAssertEqual(try run(#"echo '{"event":"ready"}'; echo '{"event":"started"}'; echo '{"event":"ended","error":""}'; echo '{"event":"closed"}'"#),
-                       [.ready, .started, .ended(.connectionLost), .finished])
+        XCTAssertEqual(try run(#"echo '{"event":"quality","name":"160p30"}'; echo '{"event":"ready"}'; echo '{"event":"started"}'; echo '{"event":"ended","error":""}'; echo '{"event":"closed"}'"#),
+                       [.quality("160p30"), .ready, .started, .ended(.connectionLost), .finished])
         XCTAssertEqual(try run(#"echo '{"event":"started"}'; echo '{"event":"opened","pid":42}'"#),
                        [.started, .opened(pid: 42), .finished])
         XCTAssertEqual(try run(#"echo '{"event":"started"}'; echo '{"event":"trouble","phase":"no_data"}'; "#
